@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector)
-const categories = ['Watch','Read','Try','Visit','Other','Study']
+const categories = ['Watch','Read','Try','Visit','Other','Study','Entertainment']
 const cues = [
     /\b(imdb|netflix|youtube|youtu|film|movie|series|season|trailer|película|temporada)\b/i,
     /\b(article|book|medium|substack|read|wikipedia|libro|leer)\b/i,
@@ -9,6 +9,7 @@ const cues = [
 function guess(text) {
     if (/\b(study|studying|courses?|lectures?|flashcards|coursera|udemy|khanacademy|edx|estudiar|cursos?|apuntes|lección|lecciones)\b/i.test(text)) return 5
     const hits = cues.map(re => re.test(text))
+    if (/\b(entertainment|music|spotify|concert|concerts|videogame|videojuego|entretenimiento|música|concierto)\b/i.test(text)) return hits.some(Boolean) ? 4 : 6
     return hits.filter(Boolean).length === 1 ? hits.indexOf(true) : 4
 }
 function link(text) {
@@ -53,7 +54,7 @@ function records(changes = [], stale = () => false) {
 let items = await records(), tab = 0, editing, syncing = false, retry = false
 const channel = new BroadcastChannel('loop')
 channel.onmessage = async () => { items = await records(); render() }
-async function save(item) {
+async function save(item, isNew=false) {
     const updated = Math.max(Date.now(),(item.updated || 0)+1)
     try {
         items = await records([{...item,updated}])
@@ -64,6 +65,19 @@ async function save(item) {
     $('#editor').close()
     channel.postMessage('changed')
     render()
+    if (isNew) {
+        $('#saved').hidden = false
+        $('#saved span').textContent = 'Saved “'+item.title+'”'
+        $('#viewSaved').onclick = () => {
+            $('#search').value = $('#category').value = ''
+            document.querySelectorAll('nav button')[1].click()
+            const row = document.getElementById(item.id)
+            if (row) {
+                row.tabIndex = -1
+                row.focus()
+            }
+        }
+    }
     sync()
 }
 
@@ -208,30 +222,110 @@ function element(parent,tag,text,cls='') {
     parent.append(node)
     return node
 }
+const previews = new Map()
+const loading = new Set()
+const retryAfter = new Map()
+let previewQueue = Promise.resolve()
+function instagramKey(text) {
+    const match = link(text || '').match(/^https?:\/\/(?:(?:www|m)\.)?instagram\.com\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]{1,64})\/?(?:[?#].*)?$/i)
+    return match ? match[1].toLowerCase().replace('reels','reel')+'/'+match[2] : ''
+}
+function genericTitle(title) {
+    return !title || /^(?:(?:www|m)\.)?instagram(?:\.com)?$/i.test(title)
+}
+function displayTitle(x) {
+    return genericTitle(x.title) && previews.get(instagramKey(x.text))?.title || x.title
+}
+function requestPreview(key) {
+    if (!key || previews.has(key) || loading.has(key) || retryAfter.get(key)>Date.now()) return
+    loading.add(key)
+    previewQueue = previewQueue.then(async () => {
+        const path = '/preview/'+key
+        const cache = await window.caches?.open('instagram-v1').catch(() => null)
+        let response = await cache?.match(path)
+        if (!response && identity && !localStorage.pendingLogout) {
+            retryAfter.set(key,Date.now()+300000)
+            response = await fetch('/preview',{method:'POST',body:key,headers:{'X-Loop':'web'},
+                redirect:'error',signal:AbortSignal.timeout(12000)})
+            if (!response.ok) return
+        }
+        if (!response) return
+        const data = await response.clone().json()
+        if (!data.title && !data.image) return
+        if (data.image) {
+            await cache?.put(path,response).catch(() => {})
+            const bytes = Uint8Array.from(atob(data.image),c => c.charCodeAt(0))
+            data.image = new Blob([bytes],{type:'image/jpeg'})
+        }
+        previews.set(key,data)
+        render()
+        if ($('#editor').open && instagramKey($('#source').value)===key) editorPreview()
+    }).catch(() => {}).finally(() => loading.delete(key))
+}
+let suggested = ''
+function editorPreview() {
+    if (editing.blob || editing.image) return
+    const key = instagramKey($('#source').value)
+    const preview = previews.get(key)
+    const image = $('#preview')
+    URL.revokeObjectURL(image.src)
+    image.hidden = !preview?.image
+    if (preview?.image) image.src = URL.createObjectURL(preview.image)
+    const title = $('#title')
+    if ((key || suggested) && (title.value===suggested || genericTitle(title.value))) {
+        suggested = preview?.title || editing.title || ''
+        title.value = suggested
+    }
+    requestPreview(key)
+}
 const urls = []
 function card(x,hero) {
     const row = element($('#list'),'article','',hero ? 'hero' : '')
-    const top = element(row,'section','')
-    element(top,'small',categories[x.cat],'c'+x.cat)
-    element(top,'time',new Date(x.due).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))
-    if (x.blob) {
-        const image = element(row,'img','')
-        image.alt = x.title
-        image.src = URL.createObjectURL(x.blob)
-        urls.push(image.src)
-        image.onclick = () => edit(x)
-    }
-    element(row,'h3',x.title)
+    row.id = x.id
+    const title = displayTitle(x)
     const url = link(x.text)
-    if (x.text && x.text !== x.title) element(row,'p',x.text.slice(0,180))
-    if (x.note) element(row,'p',x.note)
-    const actions = element(row,'footer','')
-    if (url && URL.canParse(url)) {
-        const a = element(actions,'a','Open ↗')
-        a.href = url
-        a.target = '_blank'
-        a.rel = 'noopener noreferrer'
+    const host = url && URL.canParse(url) ? new URL(url).hostname.replace(/^www\./,'') : ''
+    const source = x.blob ? 'Screenshot' : instagramKey(x.text) ? 'Instagram' : host || 'Note'
+    const summary = element(row,'div','','card-body')
+    const artwork = element(summary,host ? 'a' : 'button','','artwork')
+    artwork.ariaLabel = (host ? 'Open ' : 'Edit ')+title
+    if (host) {
+        artwork.href = url
+        artwork.target = '_blank'
+        artwork.rel = 'noopener noreferrer'
+    } else artwork.onclick = () => edit(x)
+    const cover = x.blob || previews.get(instagramKey(x.text))?.image
+    if (cover) {
+        const image = element(artwork,'img','')
+        image.alt = ''
+        image.src = URL.createObjectURL(cover)
+        urls.push(image.src)
+    } else {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+        svg.setAttribute('viewBox','0 0 100 120')
+        svg.setAttribute('preserveAspectRatio','xMidYMid slice')
+        const use = document.createElementNS(svg.namespaceURI,'use')
+        use.setAttribute('href','#cover-'+x.cat)
+        svg.append(use)
+        artwork.append(svg)
     }
+    const info = element(summary,'div','','card-info')
+    const byline = element(info,'div','','byline')
+    element(byline,'small',categories[x.cat],'c'+x.cat)
+    element(byline,'span',source)
+    element(info,'h3',title)
+    const due = new Date(x.due)
+    const day = x.due.slice(0,10)
+    const date = day===local().slice(0,10) ? 'Today' : day===later(1).slice(0,10) ? 'Tomorrow' :
+        due.toLocaleDateString(undefined,{day:'numeric',month:'short',year:due.getFullYear()===new Date().getFullYear()?undefined:'numeric'})
+    const time = due.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})
+    if (!x.done) element(info,'time',date+' · '+time,'review').dateTime = x.due
+    if (x.created && tab) element(info,'time','Added '+new Date(x.created).toLocaleDateString(undefined,{dateStyle:'medium'}))
+    const caption = (x.text || '').replace(url,'').trim()
+    if (caption && caption!==title) element(row,'p',caption.slice(0,180))
+    if (x.note) element(row,'p',x.note,'intent')
+    const actions = element(row,'footer','')
+    element(actions,'button','Delete','delete').onclick = () => confirmDelete(x)
     element(actions,'button','Edit').onclick = () => edit(x)
     const snooze = element(actions,'select','')
     snooze.ariaLabel = x.done ? 'Reopen' : 'Snooze'
@@ -240,17 +334,20 @@ function card(x,hero) {
     snooze.onchange = () => {
         if (+snooze.value) save({...x,done:false,due:later(+snooze.value)})
     }
-    if (!x.done) element(actions,'button','Mark done','done').onclick = () => save({...x,done:true})
+    if (!x.done) element(actions,'button','Done','done').onclick = () => save({...x,done:true})
 }
 function render() {
+    for (const x of items) if (!x.deleted && !x.image) requestPreview(instagramKey(x.text))
     urls.splice(0).forEach(url => URL.revokeObjectURL(url))
     $('#list').replaceChildren()
     $('#filters').hidden = !tab
     const today = local().slice(0,10)
     const rows = items.filter(x => !x.deleted && !!x.done === (tab===2) && (!tab ||
         ((!$('#category').value || x.cat === +$('#category').value) &&
-        [x.title,x.text,x.note].join(' ').toLowerCase().includes($('#search').value.toLowerCase()))))
-    rows.sort((a,b) => !tab || $('#sort').selectedIndex ? a.due.localeCompare(b.due) : b.created-a.created)
+        [displayTitle(x),x.title,x.text,x.note].join(' ').toLowerCase().includes($('#search').value.toLowerCase()))))
+    const order = $('#sort').value
+    rows.sort((a,b) => !tab || order==='review' ? a.due.localeCompare(b.due) :
+        order==='oldest' ? a.created-b.created : b.created-a.created)
     const count = rows.filter(x => x.due.slice(0,10)<=today).length
     $('#summary').textContent = tab ? rows.length+' items' :
         new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})+' · '+count+' to review'
@@ -269,6 +366,7 @@ function render() {
     }
 }
 document.querySelectorAll('nav button').forEach((button,index) => button.onclick = () => {
+    $('#saved').hidden = true
     tab = index
     $('h1').textContent = button.textContent
     document.querySelectorAll('nav button').forEach(b => b.ariaPressed = String(b===button))
@@ -279,6 +377,7 @@ categories.forEach((name,i) => {
     for (const id of ['#cat','#category']) $(id).add(new Option(name,i))
 })
 function edit(x={}) {
+    $('#saved').hidden = true
     editing = x
     $('#details').reset()
     $('#editor h2').textContent = x.id ? 'Item details' : 'Save to Loop'
@@ -296,14 +395,18 @@ function edit(x={}) {
     $('#schedule').hidden = !!x.done
     $('#preview').hidden = !x.blob
     if (x.blob) $('#preview').src = URL.createObjectURL(x.blob)
+    suggested = ''
+    editorPreview()
     $('#editor').showModal()
 }
+$('#source').addEventListener('input',editorPreview)
 $('#editor').onclose = () => URL.revokeObjectURL($('#preview').src)
 $('#add').onclick = () => edit()
 document.querySelectorAll('.close').forEach(button => button.onclick = () => button.closest('dialog').close())
-$('#remove').onclick = () => {
-    if (confirm('Delete this item on all synced devices?')) save({id:editing.id,updated:editing.updated,deleted:true})
+function confirmDelete(x) {
+    if (confirm('Delete this item on all synced devices?')) save({id:x.id,updated:x.updated,deleted:true})
 }
+$('#remove').onclick = () => confirmDelete(editing)
 $('#details').onsubmit = event => {
     event.preventDefault()
     const text = $('#source').value.trim(), file = $('#photo').files[0], due = $('#due').value
@@ -318,7 +421,7 @@ $('#details').onsubmit = event => {
     const x = {id:'item-'+crypto.randomUUID(),created:Date.now(),...editing,
         title,text,due,cat:+$('#cat').value,note:$('#note').value}
     if (file) { x.image = crypto.randomUUID()+'.img'; x.blob = file }
-    save(x)
+    save(x,!editing.id)
 }
 render()
 sync()

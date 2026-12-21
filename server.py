@@ -9,6 +9,7 @@ import auth_client
 import tempfile
 
 import images
+import instagram
 import storage
 from validation import IMAGE
 
@@ -51,6 +52,11 @@ def route(env):
     if not 0 <= size <= images.LIMIT:
         return 413, b''
     stream = env['wsgi.input']
+    if path == '/preview' and method == 'POST':
+        if size > 80:
+            return 400, b''
+        result = instagram.preview(stream.read(size).decode('ascii'))
+        return 200, json.dumps(result).encode(), 'application/json'
     if path == '/sync' and method == 'POST':
         body = stream.read(size)
         if len(body) != size:

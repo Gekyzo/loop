@@ -81,8 +81,12 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(self.sync(deleted), deleted)
         self.assertEqual(self.sync(dict(self.item, updated=99)), deleted)
 
+    def test_entertainment(self):
+        item = dict(self.item, cat=6)
+        self.assertEqual(self.sync(item), item)
+
     def test_rollback(self):
-        for change in [dict(cat=6), dict(due='2026-02-31T19:00'), dict(image='../key')]:
+        for change in [dict(cat=7), dict(due='2026-02-31T19:00'), dict(image='../key')]:
             self.sync(self.item, dict(self.item, **change), status=400)
             self.assertIsNone(self.sync())
         self.sync(dict(self.item, image=self.image), status=409)

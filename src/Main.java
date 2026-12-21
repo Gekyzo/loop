@@ -19,10 +19,16 @@ import static io.github.gekyzo.loop.Reminder.*;
 public class Main extends Activity {
     static final int PAPER=0xfffffefa, FOREST=0xff165441, INK=0xff20221f, GREY=0xff676b66,
         SOFT=0xffeef2ec, LIME=0xffd8f6a0;
-    static final int[] colors={0xffebe4ff,0xffdcecff,0xffffead6,0xffdef2db,SOFT,0xffffedaa};
+    static final int[] colors={0xffebe4ff,0xffdcecff,0xffffead6,0xffdef2db,SOFT,0xffffedaa,0xffffdfe9};
     LinearLayout root,body,results;
     int tab,filter=-1;
-    boolean sorted,editing;
+    boolean editing;
+    int sortOrder;
+    static final String[] sortLabels={"Date added ↓","Date added ↑","Next review"};
+    String added(JSONObject x){
+        return "Added "+Instant.ofEpochMilli(x.optLong("created")).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm"));
+    }
     String search="", pending="";
     LocalDateTime due;
     Button dateButton;
@@ -77,10 +83,10 @@ public class Main extends Activity {
         header(title);gap(body,editing?16:2);
     }
     static final int[] icons={R.drawable.ic_watch,R.drawable.ic_read,R.drawable.ic_try,
-        R.drawable.ic_visit,R.drawable.ic_other,R.drawable.ic_study};
+        R.drawable.ic_visit,R.drawable.ic_other,R.drawable.ic_study,R.drawable.ic_entertainment};
     static final int[] covers={R.drawable.cover_watch,R.drawable.cover_read,R.drawable.cover_try,
-        R.drawable.cover_visit,R.drawable.cover_other,R.drawable.cover_study};
-    static final int[] inks={0xff5e4796,0xff265387,0xff974315,0xff32652b,GREY,0xff644400};
+        R.drawable.cover_visit,R.drawable.cover_other,R.drawable.cover_study,R.drawable.cover_entertainment};
+    static final int[] inks={0xff5e4796,0xff265387,0xff974315,0xff32652b,GREY,0xff644400,0xff88234d};
     TextView summary;
     void icon(TextView v,int id,int size){
         android.graphics.drawable.Drawable d=getDrawable(id).mutate();
@@ -133,17 +139,55 @@ public class Main extends Activity {
         LinearLayout options=box(body,true);
         TextView name=text(options,tab==2?"Completed":"Saved items",15,INK);
         fill(name);name.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView sort=text(options,sorted?"Next review":"Newest first",13,GREY);
+        TextView sort=text(options,sortLabels[sortOrder],13,GREY);
         icon(sort,R.drawable.ic_sort,20);pad(sort,0,14);
-        sort.setOnClickListener(v->{sorted=!sorted;home();});
+        sort.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Sort by")
+            .setSingleChoiceItems(new String[]{"Date added · newest first","Date added · oldest first","Next review"},
+                sortOrder,(dialog,i)->{
+                    sortOrder=i;
+                    sort.setText(sortLabels[i]);
+                    dialog.dismiss();
+                    render();
+                }).show());
     }
     final java.util.concurrent.ExecutorService previews=java.util.concurrent.Executors.newSingleThreadExecutor();
-    void cover(LinearLayout row,JSONObject x,int k,boolean hero){
+    final java.util.concurrent.ExecutorService links=java.util.concurrent.Executors.newSingleThreadExecutor();
+    final Map<String,String> linkTitles=new HashMap<>();
+    final Map<String,List<Runnable>> waiting=new HashMap<>();
+    final android.util.LruCache<String,LinkPreview> recent=new android.util.LruCache<>(8);
+    void bindLink(String key,ImageView art,TextView title){
+        if(key.isEmpty()||art==null)return;
+        String original=title.getText().toString();
+        Runnable show=()->{
+            LinkPreview data=recent.get(key);
+            if(data==null||!key.equals(art.getTag()))return;
+            if(data.image!=null)art.setImageBitmap(data.image);
+            if(!data.title.isEmpty()&&Logic.genericTitle(original)&&original.contentEquals(title.getText()))
+                title.setText(data.title);
+        };
+        art.setTag(key);
+        if(recent.get(key)!=null){show.run();return;}
+        if(waiting.containsKey(key)){waiting.get(key).add(show);return;}
+        waiting.put(key,new ArrayList<>(Collections.singletonList(show)));
+        File dir=getCacheDir();
+        links.execute(()->{
+            LinkPreview result;
+            try{result=LinkPreview.load(dir,key);}
+            catch(IOException|RuntimeException e){result=new LinkPreview("",null);}
+            LinkPreview data=result;
+            runOnUiThread(()->{
+                recent.put(key,data);
+                linkTitles.put(key,data.title);
+                for(Runnable callback:waiting.remove(key))callback.run();
+            });
+        });
+    }
+    ImageView cover(LinearLayout row,JSONObject x,int k,boolean hero){
         ImageView art=new ImageView(this);bg(art,SOFT,11);art.setClipToOutline(true);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setImageResource(covers[k]);
-        row.addView(art,dp(hero?88:65),dp(hero?116:76));
+        row.addView(art,dp(hero?90:78),dp(hero?120:104));
         row.addView(new Space(this),dp(hero?14:12),1);
-        if(!x.has("image"))return;
+        if(!x.has("image"))return art;
         String path=new File(getFilesDir(),x.optString("image")).getPath();
         previews.execute(()->{
             BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;
@@ -152,6 +196,7 @@ public class Main extends Activity {
             Bitmap bmp=BitmapFactory.decodeFile(path,opts);
             if(bmp!=null)runOnUiThread(()->art.setImageBitmap(bmp));
         });
+        return art;
     }
     String sourceName(JSONObject x){
         if(x.has("image"))return "Screenshot";
@@ -166,41 +211,62 @@ public class Main extends Activity {
         gap(results,8);
     }
     void reviewRow(JSONObject x,int k,LocalDateTime date,boolean hero){
-        if(hero)gap(results,18);
+        gap(results,hero?18:10);
         LinearLayout card=box(results,false);
-        if(hero){bg(card,0xff164f40,22);pad(card,15,15);}
-        else pad(card,0,12);
+        bg(card,hero?0xff164f40:Color.WHITE,20);
+        if(!hero)((GradientDrawable)card.getBackground()).setStroke(dp(1),0xffdee4d9);
+        pad(card,13,12);
         LinearLayout row=box(card,true);
-        cover(row,x,k,hero);
+        ImageView art=cover(row,x,k,hero);
         LinearLayout info=box(row,false);fill(info);
-        TextView badge=text(info,Logic.categories[k],12,inks[k]);
-        bg(badge,colors[k],7);pad(badge,7,4);icon(badge,icons[k],14);
-        gap(info,hero?9:6);
-        TextView title=text(info,x.optString("title"),hero?22:16,hero?Color.WHITE:INK);
-        title.setTypeface(Typeface.DEFAULT_BOLD);title.setMaxLines(hero?4:3);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        gap(info,hero?6:3);
-        LocalDate day=date.toLocalDate(), today=LocalDate.now();
-        String when=tab==2?"Completed":day.isBefore(today)?"Overdue":
-            day.equals(today)?date.format(DateTimeFormatter.ofPattern("HH:mm")):
-            day.equals(today.plusDays(1))?"Tomorrow":date.format(DateTimeFormatter.ofPattern("d MMM"));
-        text(info,sourceName(x)+" · "+when,hero?13:12,hero?0xffd5e6db:GREY);
-        card.setOnClickListener(v->edit(x));
-        if(hero){
-            gap(card,14);LinearLayout a=box(card,true);
-            action(a,"Snooze",R.drawable.ic_clock,0xff336557,Color.WHITE,()->snooze(x));
-            a.addView(new Space(this),dp(8),1);
-            action(a,"Done",R.drawable.ic_check,LIME,0xff163d30,()->complete(x));
-        }else{
-            ImageView arrow=new ImageView(this);arrow.setImageResource(R.drawable.ic_right);
-            arrow.setColorFilter(0xff777777);row.addView(arrow,dp(21),dp(21));
-            View line=new View(this);line.setBackgroundColor(0xffe8e9e4);results.addView(line,-1,dp(1));
+        LinearLayout byline=box(info,true);
+        TextView badge=text(byline,Logic.categories[k],12,inks[k]);
+        bg(badge,colors[k],7);pad(badge,8,4);
+        int secondary=hero?0xffd5e6db:GREY;
+        TextView source=text(byline,sourceName(x),12,secondary);
+        pad(source,7,0);fill(source);source.setSingleLine();source.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        gap(info,8);
+        TextView title=text(info,x.optString("title"),hero?20:18,hero?Color.WHITE:INK);
+        if(!x.has("image"))bindLink(Logic.instagramKey(x.optString("text")),art,title);
+        String url=Logic.url(x.optString("text"));
+        if(!url.isEmpty()){
+            art.setContentDescription("Open "+Uri.parse(url).getHost());
+            art.setOnClickListener(v->open(url));
         }
+        title.setMaxLines(hero?4:3);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        gap(info,7);
+        LocalDate day=date.toLocalDate(), today=LocalDate.now();
+        if(tab!=2){
+            String when=day.equals(today)?"Today":day.equals(today.plusDays(1))?"Tomorrow":
+                date.format(DateTimeFormatter.ofPattern(day.getYear()==today.getYear()?"d MMM":"d MMM yyyy"));
+            TextView time=text(info,when+date.format(DateTimeFormatter.ofPattern(" · HH:mm")),13,hero?Color.WHITE:FOREST);
+            icon(time,R.drawable.ic_clock,15);
+        }
+        if(tab!=0&&x.has("created"))text(info,added(x),12,secondary);
+        card.setOnClickListener(v->edit(x));
+        String note=x.optString("note").trim();
+        if(!note.isEmpty()){
+            gap(card,10);
+            TextView intent=text(card,note,14,secondary);
+            intent.setMaxLines(3);intent.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        gap(card,12);
+        View line=new View(this);line.setBackgroundColor(hero?0xff407263:0xffe6ece5);
+        card.addView(line,-1,dp(1));
+        gap(card,8);
+        LinearLayout actions=box(card,true);
+        int foreground=hero?Color.WHITE:FOREST;
+        action(actions,"Delete",0,Color.TRANSPARENT,hero?0xffffc5bc:0xff942d24,()->confirmDelete(x));
+        action(actions,tab==2?"Reopen":"Snooze",0,Color.TRANSPARENT,foreground,()->snooze(x));
+        if(tab!=2)action(actions,"Done",R.drawable.ic_check,hero?LIME:FOREST,hero?FOREST:Color.WHITE,()->complete(x));
     }
     void action(LinearLayout parent,String label,int id,int background,int foreground,Runnable onClick){
         LinearLayout group=box(parent,true);fill(group);bg(group,background,16);
         group.setGravity(Gravity.CENTER);group.setMinimumHeight(dp(48));
-        TextView t=text(group,label,15,foreground);icon(t,id,21);pad(t,4,6);
+        TextView t=text(group,label,14,foreground);
+        if(id!=0)icon(t,id,17);
+        pad(t,4,6);
         group.setOnClickListener(v->onClick.run());
     }
     static void put(JSONObject x,String k,Object v){
@@ -254,7 +320,7 @@ public class Main extends Activity {
     }
     @Override protected void onDestroy(){
         if(!pending.isEmpty())deleteFile(pending);
-        previews.shutdownNow();super.onDestroy();
+        links.shutdownNow();previews.shutdownNow();super.onDestroy();
     }
     @Override protected void onResume(){
         super.onResume();
@@ -337,8 +403,8 @@ public class Main extends Activity {
     void render(){
         results.removeAllViews();
         List<JSONObject> all=items(this);
-        all.sort((a,b)->tab==0||sorted?a.optString("due").compareTo(b.optString("due")):
-            Long.compare(b.optLong("created"),a.optLong("created")));
+        all.sort((a,b)->tab==0||sortOrder==2?a.optString("due").compareTo(b.optString("due")):
+            (sortOrder==1?1:-1)*Long.compare(a.optLong("created"),b.optLong("created")));
         boolean upcoming=false;int count=0;
         if(tab==0){
             int reviews=0;
@@ -352,7 +418,7 @@ public class Main extends Activity {
             LocalDateTime date=LocalDateTime.parse(x.optString("due"));
             if(tab!=0){
                 if(filter>=0&&filter!=k)continue;
-                if(!(x.optString("title")+" "+x.optString("text")+" "+x.optString("note")).toLowerCase(Locale.ROOT)
+                if(!(linkTitles.getOrDefault(Logic.instagramKey(x.optString("text")),"")+" "+x.optString("title")+" "+x.optString("text")+" "+x.optString("note")).toLowerCase(Locale.ROOT)
                     .contains(search.toLowerCase(Locale.ROOT)))continue;
             }else if(date.toLocalDate().isAfter(LocalDate.now())){
                 if(upcoming)break;
@@ -421,9 +487,12 @@ public class Main extends Activity {
         editing=true;
         boolean fresh=!x.has("id"),done=x.optBoolean("done");
         page(fresh?"Save to Loop":"Item details");
+        if(x.has("created"))text(body,added(x),13,GREY);
+        LinearLayout preview=box(body,true);
+        ImageView art=x.has("image")?null:cover(preview,x,x.optInt("cat",Logic.category(x.optString("text"))),false);
+        preview.setVisibility(View.GONE);
         if(!x.has("image")&&!x.optString("text").isEmpty()){
-            LinearLayout preview=box(body,true);
-            cover(preview,x,x.optInt("cat",Logic.category(x.optString("text"))),false);
+            preview.setVisibility(View.VISIBLE);
             text(preview,sourceName(x),16,INK);
             gap(body,12);
         }
@@ -446,6 +515,7 @@ public class Main extends Activity {
         if(proposed.isEmpty()&&(!raw.isEmpty()||x.has("image")))proposed=suggest(raw);
         text(body,"Title",14,INK);gap(body,6);
         EditText title=field(body,proposed,"Title (optional)");
+        bindLink(Logic.instagramKey(raw),art,title);
         text(body,"Category",15,GREY);
         int[] cat={x.optInt("cat",Logic.category(raw+" "+proposed))};
         boolean[] chosen={false};
@@ -455,6 +525,15 @@ public class Main extends Activity {
         }).show());
         if(manual)source.addTextChangedListener(new android.text.TextWatcher(){
             public void afterTextChanged(android.text.Editable e){
+                String key=Logic.instagramKey(e.toString());
+                preview.setVisibility(key.isEmpty()?View.GONE:View.VISIBLE);
+                if(!key.equals(art.getTag())){
+                    LinkPreview previous=recent.get(String.valueOf(art.getTag()));
+                    if(previous!=null&&previous.title.contentEquals(title.getText()))title.setText("");
+                    art.setTag(key);
+                    art.setImageResource(covers[cat[0]]);
+                    bindLink(key,art,title);
+                }
                 if(chosen[0])return;
                 cat[0]=Logic.category(e.toString());category.setText(Logic.categories[cat[0]]+"  ▾");bg(category,colors[cat[0]],16);
             }
@@ -499,15 +578,18 @@ public class Main extends Activity {
             LinearLayout actions=box(body,true);
             button(actions,done?"Reopen":"Snooze",SOFT,()->snooze(x));
             if(!done)button(actions,"Mark done",LIME,()->complete(x));
-            button(body,"Delete item",PAPER,()->new AlertDialog.Builder(this).setTitle("Delete permanently?")
-                .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,i)->{
-                    if(!Sync.save(this,x,true)){toast("Delete failed");return;}
-                    Sync.start(this);
-                    if(x.has("image"))deleteFile(x.optString("image"));
-                    Reminder.sync(this);if(this instanceof Capture)finish();else home();
-                }).show());
+            button(body,"Delete item",PAPER,()->confirmDelete(x));
         }
-
+    }
+    void confirmDelete(JSONObject x){
+        new AlertDialog.Builder(this).setTitle("Delete permanently?")
+            .setMessage("Delete this item on all synced devices?")
+            .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,i)->{
+                if(!Sync.save(this,x,true)){toast("Delete failed");return;}
+                Sync.start(this);
+                if(x.has("image"))deleteFile(x.optString("image"));
+                Reminder.sync(this);if(this instanceof Capture)finish();else home();
+            }).show();
     }
     String suggest(String s){
         String url=Logic.url(s),caption=s.replace(url,"").trim();

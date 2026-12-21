@@ -12,3 +12,4 @@
 !web/*.css
 !web/*.webmanifest
 !auth_client.py
+!instagram.py

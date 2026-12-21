@@ -16,7 +16,7 @@ def validate(x):
     if not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d', x['due']):
         raise ValueError
     datetime.datetime.fromisoformat(x['due'])
-    if (type(x["created"]) != int or not 0 < x["created"] < 2**53 or type(x['cat']) != int or x['cat'] not in range(6)
+    if (type(x["created"]) != int or not 0 < x["created"] < 2**53 or type(x['cat']) != int or x['cat'] not in range(7)
             or type(x.get('done', False)) != bool
             or any(not isinstance(x[k], str) for k in ('title','text','note'))):
         raise ValueError
