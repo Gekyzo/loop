@@ -1,4 +1,4 @@
-const cache = 'loop-0d26bc68bda1d2176dda3268f726d5e5dfc22536'
+const cache = 'loop-04edd60fcb61d55720b035c5e7285479e7bd6c33'
 const files = ['/', '/app.js', '/style.css', '/app.webmanifest', '/loop192.png', '/loop512.png']
 self.oninstall = event => event.waitUntil(caches.open(cache).then(store => store.addAll(files)))
 self.onactivate = event => event.waitUntil(caches.keys().then(keys =>
