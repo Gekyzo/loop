@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.gekyzo.loop" android:versionCode="3" android:versionName="0.3">
+ <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+ <application android:enableOnBackInvokedCallback="false" android:label="Loop" android:allowBackup="false" android:icon="@drawable/loop" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <activity android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize" android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+  <activity android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize" android:name=".Capture" android:theme="@style/CaptureTheme" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true">
+   <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/><data android:mimeType="image/*"/></intent-filter>
+  </activity>
+  <receiver android:name=".Reminder" android:exported="false">
+   <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.TIME_SET"/><action android:name="android.intent.action.TIMEZONE_CHANGED"/></intent-filter>
+  </receiver>
+ </application>
+</manifest>

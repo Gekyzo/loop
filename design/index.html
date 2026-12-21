@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Loop · Android design</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #ebeae6;
+      color: #20221f;
+      font:
+        15px Ubuntu,
+        Arial,
+        sans-serif;
+      --green: #185c47;
+      --lime: #d8f6a0;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      background: none;
+      border: 0;
+      cursor: pointer;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+    }
+    button:hover {
+      filter: brightness(0.93);
+      opacity: 0.85;
+    }
+    svg {
+      width: 21px;
+      height: 21px;
+      vertical-align: middle;
+      flex: none;
+    }
+    header,
+    main {
+      max-width: 1220px;
+      margin: auto;
+      padding: 0 24px;
+    }
+    header,
+    .row,
+    nav,
+    .status {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header {
+      padding-block: 28px;
+    }
+    strong {
+      font-size: 27px;
+      letter-spacing: -1px;
+    }
+    strong svg {
+      background: var(--green);
+      color: var(--lime);
+      padding: 5px;
+      border-radius: 11px;
+      width: 36px;
+      height: 36px;
+      margin-right: 9px;
+    }
+    header span,
+    .label {
+      font-size: 12px;
+      letter-spacing: 1.6px;
+      font-weight: bold;
+      color: #646762;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 26px;
+      padding-bottom: 30px;
+    }
+    .label {
+      margin: 6px 0 14px;
+      text-transform: uppercase;
+    }
+    .phone {
+      position: relative;
+      background: #fffefa;
+      height: 774px;
+      border-radius: 35px;
+      overflow: hidden;
+      box-shadow:
+        0 12px 30px #29282012,
+        0 0 0 1px #0001;
+      display: flex;
+      flex-direction: column;
+      container-type: inline-size;
+    }
+    .status {
+      padding: 15px 23px 10px;
+      font-size: 13px;
+      font-weight: bold;
+    }
+    .status svg {
+      width: 16px;
+      height: 16px;
+    }
+    .page {
+      overflow: auto;
+      padding: 10px 20px;
+      flex: 1;
+      scrollbar-width: none;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 33px;
+      letter-spacing: -1.3px;
+    }
+    h2 {
+      font-size: 22px;
+      letter-spacing: -0.7px;
+    }
+    h3 {
+      font-size: 17px;
+      margin: 21px 0 10px;
+      letter-spacing: -0.3px;
+    }
+    p,
+    small {
+      color: #717570;
+      line-height: 1.45;
+      font-size: 13px;
+    }
+    b {
+      font-weight: 600;
+    }
+    .round {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: #eeefea;
+    }
+    .hero {
+      background: #164f40;
+      color: white;
+      padding: 15px;
+      border-radius: 22px;
+      margin-top: 18px;
+    }
+    .hero p {
+      color: #d5e6db;
+      margin: 6px 0 14px;
+    }
+    .art {
+      width: 65px;
+      height: 76px;
+      border-radius: 11px;
+      overflow: hidden;
+      flex: none;
+    }
+    .hero .art {
+      width: 88px;
+      height: 116px;
+    }
+    .hero .row {
+      gap: 14px;
+      justify-content: flex-start;
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #eae5ff;
+      color: #5e4796;
+      border-radius: 7px;
+      padding: 4px 7px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .tag svg {
+      width: 14px;
+      height: 14px;
+    }
+    .Try {
+      background: #ffead6;
+      color: #974315;
+    }
+    .Read {
+      background: #dcecff;
+      color: #265387;
+    }
+    .Study { background: #ffedaa; color: #644400; }
+    .Visit {
+      background: #def2db;
+      color: #32652b;
+    }
+    .hero h2 {
+      margin-top: 9px;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .primary,
+    .secondary,
+    .actions button {
+      border-radius: 16px;
+      min-height: 48px;
+      font-weight: 500;
+      flex: 1;
+    }
+    .primary {
+      background: var(--green);
+      color: white;
+      width: 100%;
+    }
+    .secondary {
+      background: #edf0ea;
+    }
+    .hero button {
+      background: #ffffff20;
+    }
+    .hero .done {
+      background: var(--lime);
+      color: #163d30;
+    }
+    .item {
+      display: flex;
+      text-align: left;
+      width: 100%;
+      gap: 12px;
+      justify-content: flex-start;
+      padding: 12px 0;
+      border-bottom: 1px solid #e8e9e4;
+    }
+    h2,
+    .item div {
+      overflow-wrap: anywhere;
+      min-width: 0;
+    }
+    .item b {
+      display: block;
+      margin: 6px 0 3px;
+      font-size: 16px;
+      letter-spacing: -0.3px;
+    }
+    .item > svg {
+      margin-left: auto;
+      color: #777;
+    }
+    .item small {
+      font-size: 12px;
+    }
+    nav {
+      background: #f4f5ef;
+      padding: 10px 16px 21px;
+      position: relative;
+    }
+    nav button {
+      flex-direction: column;
+      font-size: 12px;
+      flex: 1;
+      gap: 4px;
+    }
+    nav svg {
+      width: 54px;
+      height: 30px;
+      padding: 4px;
+      border-radius: 20px;
+    }
+    .active svg {
+      background: #d3ebcd;
+      color: #15553e;
+    }
+    nav:after,
+    .sheet:after {
+      content: "";
+      position: absolute;
+      bottom: 6px;
+      left: 34%;
+      width: 32%;
+      height: 4px;
+      background: #222;
+      border-radius: 5px;
+    }
+    .cover {
+      position: absolute;
+      inset: 0;
+      background: #20252066;
+      display: flex;
+      align-items: end;
+      z-index: 2;
+    }
+    .sheet {
+      background: #fffefa;
+      width: 100%;
+      border-radius: 28px 28px 0 0;
+      padding: 12px 21px 26px;
+      max-height: 97%;
+      overflow: auto;
+    }
+    .sheet:before {
+      content: "";
+      display: block;
+      margin: 0 auto 15px;
+      width: 40px;
+      height: 4px;
+      border-radius: 4px;
+      background: #d1d2cb;
+    }
+    .sheet .row {
+      gap: 12px;
+    }
+    .sheet label {
+      display: block;
+      font-weight: 500;
+      margin: 17px 0 7px;
+      font-size: 14px;
+    }
+    input,
+    select,
+    .field {
+      border: none;
+      background: #f1f2ed;
+      border-radius: 13px;
+      width: 100%;
+      padding: 14px;
+      min-height: 48px;
+    }
+    .sheet .primary {
+      margin-top: 18px;
+    }
+    .sheet p {
+      margin-top: 6px;
+    }
+    .chips {
+      display: flex;
+      gap: 6px;
+      overflow: auto;
+      scrollbar-width: none;
+      margin: 14px 0;
+    }
+    .chips button {
+      padding: 9px 13px;
+      border: 1px solid #dddeda;
+      border-radius: 20px;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .chips .on {
+      background: var(--green);
+      color: white;
+      border-color: transparent;
+    }
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 12px;
+      margin-top: 18px;
+    }
+    .field input {
+      padding: 0;
+      min-width: 0;
+    }
+    .source {
+      padding: 10px 20px;
+    }
+    .source .art {
+      width: 100%;
+      height: 310px;
+      margin-top: 15px;
+    }
+    .toast {
+      position: absolute;
+      bottom: 94px;
+      background: #202a24;
+      color: white;
+      left: 15px;
+      right: 15px;
+      padding: 16px;
+      border-radius: 14px;
+      z-index: 4;
+    }
+    .toast button {
+      float: right;
+      color: var(--lime);
+    }
+    .mobile {
+      display: none;
+    }
+    .muted {
+      color: #666;
+      font-size: 13px;
+    }
+    .big {
+      width: 100%;
+      height: 210px;
+      margin: 14px 0;
+    }
+    .empty {
+      padding: 40px 0;
+      text-align: center;
+    }
+    @media (max-width: 1060px) {
+      main {
+        grid-template-columns: 1fr;
+        max-width: 445px;
+        padding: 0 10px;
+      }
+      header {
+        max-width: 445px;
+        padding: 14px;
+      }
+      .mobile {
+        display: flex;
+        justify-content: space-around;
+        margin: 0 auto 12px;
+        max-width: 420px;
+      }
+      .mobile button {
+        padding: 10px;
+        border-radius: 20px;
+      }
+      .chosen {
+        background: #d2d7cd;
+      }
+      section,
+      .label {
+        display: none;
+      }
+      section.show {
+        display: block;
+      }
+      .phone {
+        height: max(660px, calc(100dvh - 130px));
+      }
+    }
+  </style>
+  <header>
+    <strong id="logo"></strong><span>ANDROID &nbsp; / &nbsp; PROTOTYPE</span>
+  </header>
+  <div class="mobile"></div>
+  <main></main>
+  <script>
+    const paths = {
+      loop: "M12 12C5 -2 -3 15 6 16C12 17 13 7 18 8C27 9 19 26 12 12Z",
+      plus: "M12 5V19M5 12H19",
+      clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+      check: "M4 12l5 5L20 6",
+      close: "M6 6l12 12M18 6L6 18",
+      right: "M9 6l6 6-6 6",
+      Today: "M4 6h16v15H4zM8 3v5m8-5v5M4 11h16m-11 5h2",
+      Library: "M4 4v16M9 4v16M14 5l6 14",
+      Completed: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
+      Watch: "M3 5h18v14H3zM10 9l5 3-5 3z",
+      Try: "M3 11h18q-2 10-9 9t-9-9M8 7l1-3m4 3 1-3",
+      Read: "M12 6Q8 3 3 5v14q5-2 9 1 4-3 9-1V5q-5-2-9 1v14",
+      Visit: "M12 22Q-3 7 12 2q15 5 0 20M14 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+      Study: "M2 9l10-5 10 5-10 5zM6 11v6q6 5 12 0v-6M22 9v8",
+      Other: "M5 3h14v18l-7-5-7 5z",
+      search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+      wifi: "M3 8q9-7 18 0M6 12q6-5 12 0M10 16q2-2 4 0M12 19h.1",
+      battery: "M4 7h15v10H4zM22 11v2M7 10h9v4H7z",
+      sort: "M4 6h16M4 12h11M4 18h6",
+    };
+    const icon = (k) =>
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+      paths[k] +
+      '"/></svg>';
+    logo.innerHTML = icon("loop") + "Loop";
+    function art(i, c = "") {
+      return (
+        '<svg class="art ' +
+        c +
+        '" viewBox="0 0 100 120" preserveAspectRatio="xMidYMid slice">' +
+        [
+          '<path fill="#f3a268" d="M0 0H100V120H0z"/><circle fill="#ffe5a2" cx="60" cy="45" r="28"/><path fill="#ca6144" d="M0 59L27 40 71 72 100 49V120H0"/><path fill="#783942" d="M0 82L100 56V120H0"/><path fill="#232936" d="M0 66L100 98V120H0M46 81l4-21 5 21"/><circle cx="50" cy="60" r="3" fill="#232936"/><text x="50" y="106" text-anchor="middle" font-family="serif" font-size="12" letter-spacing="4" fill="white">DUNE</text>',
+          '<path fill="#e1ae78" d="M0 0H100V120H0z"/><circle cx="50" cy="60" r="48" fill="#fff5da"/><circle cx="50" cy="60" r="39" fill="#b64520"/>' +
+            Array.from(
+              { length: 28 },
+              (_, j) =>
+                '<ellipse cx="' +
+                (50 + 28 * Math.sin(j * 8)) +
+                '" cy="' +
+                (60 + 26 * Math.cos(j * 3)) +
+                '" rx="10" ry="5" fill="none" stroke="#ffb747" stroke-width="3" transform="rotate(' +
+                j * 43 +
+                ' 50 60)"/>',
+            ).join("") +
+            '<path fill="#286139" d="M50 60Q15 60 30 40Q49 40 50 60Q52 30 75 40Q74 58 50 60"/>',
+          '<path fill="#96b9f4" d="M0 0H100V120H0z"/><circle cx="66" cy="38" r="24" fill="#ffefb5"/><path fill="#2a449c" d="M0 120V85h18V70h18V55h18V40h18V25h28V120"/>',
+          '<path fill="#abcac6" d="M0 0H100V120H0z"/><path fill="#ed844e" d="M0 120V40L35 20V120"/><path fill="#ffc987" d="M35 20L90 55V120H35"/><path stroke="#26504b" stroke-width="8" stroke-dasharray="14 9" d="M20 45v60M48 54v60M68 64v50"/>',
+          '<path fill="#263e45" d="M0 0H100V120H0z"/><circle cx="50" cy="55" r="35" fill="#f2d18a"/><path fill="#1e2826" d="M0 120L22 40 36 95 60 23 90 100 100 76V120"/>',
+        ][i >= 6 ? 4 : i % 5] +
+        "</svg>"
+      );
+    }
+  </script>
+  <script>
+    const data = [
+      ["Dune: Part Two", "Watch", "Screenshot", "Yesterday"],
+      ["Spicy vodka pasta", "Try", "Instagram", "19:00"],
+      ["The art of noticing", "Read", "Medium", "19:00"],
+      ["A weekend in Lisbon", "Visit", "Google Maps", "Tomorrow"],
+      ["Dark · Season 3", "Watch", "Netflix", "Saturday"],
+      ["Building better habits", "Study", "Coursera", "Saturday"],
+    ].map(([title, cat, src, time], id) => ({ title, cat, src, time, id }));
+    const cats = ["Watch", "Read", "Try", "Visit", "Study", "Other"],
+      views = ["Today", "Library", "Completed"],
+      labels = ["Share & save", "Daily review", "Library"];
+    const esc = (s) =>
+      String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll('"', "&quot;");
+    const tag = (x) =>
+      '<span class="tag ' + x.cat + '">' + icon(x.cat) + x.cat + "</span>";
+    const row = (x) =>
+      `<button class="item" onclick="detail(this,${x.id})">${art(x.id)}<div>${tag(x)}<b>${esc(x.title)}</b><small>${esc(x.src)} · ${x.done ? "Done" : x.time}</small></div>${icon("right")}</button>`;
+    const panels = labels.map((l, i) => {
+      document
+        .querySelector(".mobile")
+        .insertAdjacentHTML(
+          "beforeend",
+          `<button onclick="show(${i})">${l}</button>`,
+        );
+      document
+        .querySelector("main")
+        .insertAdjacentHTML(
+          "beforeend",
+          `<section><div class="label">0${i + 1} &nbsp; / &nbsp; ${l}</div><div class="phone"><div class="status">9:41 <span>${icon("wifi")} ${icon("battery")}</span></div><div class="page"></div></div></section>`,
+        );
+      return document.querySelector("section:last-child .phone");
+    });
+    function show(n) {
+      panels.forEach((p, i) => {
+        p.parentNode.classList.toggle("show", i === n);
+        document
+          .querySelectorAll(".mobile button")
+          [i].classList.toggle("chosen", i === n);
+      });
+    }
+    function closeSheet(p) {
+      p.querySelector(".cover")?.remove();
+    }
+    function sheet(p, title, html) {
+      closeSheet(p);
+      p.insertAdjacentHTML(
+        "beforeend",
+        `<div class="cover"><div class="sheet"><div class="row"><h2>${title}</h2><button aria-label="Close" class="round" onclick="closeSheet(this.closest('.phone'))">${icon("close")}</button></div>${html}</div></div>`,
+      );
+    }
+    function toast(p, msg, id) {
+      p.querySelector(".toast")?.remove();
+      let t = document.createElement("div");
+      t.className = "toast";
+      t.innerHTML =
+        msg +
+        (id == null
+          ? ""
+          : `<button onclick="change(this,${id},'undo')">Undo</button>`);
+      p.append(t);
+      setTimeout(() => t.remove(), 4000);
+    }
+    const times = ["Tonight · 19:00", "Tomorrow · 19:00", "Saturday · 19:00"];
+    function capture(p, share = false) {
+      sheet(
+        p,
+        "Save to Loop",
+        `<form>${share ? '<div class="item">' + art(4) + "<div><b>The last forest</b><small>instagram.com · Reel</small></div></div>" : ""}
+<label>Title<input required name="title" value="${share ? "The last forest" : ""}" placeholder="Link or note"></label>
+<label>Category<select name="cat">${cats.map((c) => "<option " + (c === (share ? "Watch" : "Other") ? "selected" : "") + ">" + c + "</option>").join("")}</select></label>
+<label>Why save this?<input name="note" placeholder="Add a note (optional)"></label>
+<label>Remind me<select name="time">${times.map((t, i) => "<option " + (i === 1 ? "selected" : "") + ">" + t + "</option>").join("")}</select></label>
+<p>One daily summary for all due items.</p><button class="primary">Save item</button></form>`,
+      );
+      p.querySelector("form").onsubmit = (e) => {
+        e.preventDefault();
+        let x = Object.fromEntries(new FormData(e.target));
+        if (!x.title.trim()) return;
+        x.id = data.length;
+        x.src = share ? "Instagram" : "Manual";
+        x.time = ["19:00", "Tomorrow", "Saturday"][times.indexOf(x.time)];
+        data.push(x);
+        closeSheet(p);
+        refresh();
+        toast(p, "Saved to Library");
+      };
+    }
+    function change(el, id, action) {
+      let p = el.closest(".phone"),
+        x = data[id];
+      p.querySelector(".toast")?.remove();
+      closeSheet(p);
+      if (action === "done") x.done = true;
+      else if (action === "undo") x.done = false;
+      else {
+        x.time = ["19:00", "Tomorrow", "Saturday"][action];
+        x.done = false;
+      }
+      refresh();
+      toast(
+        p,
+        action === "done"
+          ? "Marked as done"
+          : action === "undo"
+            ? "Restored"
+            : "Reminder updated",
+        action === "done" ? id : null,
+      );
+    }
+    function snooze(el, id) {
+      sheet(
+        el.closest(".phone"),
+        "Review again",
+        times
+          .map(
+            (t, i) =>
+              `<button class="item" onclick="change(this,${id},${i})">${icon("clock")}${t}</button>`,
+          )
+          .join("") + "<p>One daily summary for all due items.</p>",
+      );
+    }
+    function actions(x) {
+      return `<div class="actions"><button class="secondary" onclick="snooze(this,${x.id})">${icon("clock")}${x.done ? "Reopen" : "Snooze"}</button>${x.done ? "" : `<button class="primary done" style="margin:0" onclick="change(this,${x.id},'done')">${icon("check")}Done</button>`}</div>`;
+    }
+    function detail(el, id) {
+      let x = data[id];
+      sheet(
+        el.closest(".phone"),
+        "Item details",
+        art(id, "big") +
+          tag(x) +
+          "<h3>" +
+          esc(x.title) +
+          "</h3><p>" +
+          x.src +
+          " · " +
+          (x.done ? "Completed" : x.time) +
+          "</p><p>" +
+          esc(x.note || "") +
+          "</p>" +
+          actions(x),
+      );
+    }
+    function list(p) {
+      let q = p.querySelector("input").value.toLowerCase(),
+        items = data
+          .filter(
+            (x) =>
+              !!x.done === (p.v === 2) &&
+              (!p.cat || p.cat === x.cat) &&
+              [x.title, x.note, x.src].join(" ").toLowerCase().includes(q),
+          )
+          .reverse();
+      if (p.sorted) items.sort((a, b) => rank(a) - rank(b));
+      p.querySelector(".results").innerHTML =
+        items.map(row).join("") || '<p class="empty">No items here yet.</p>';
+    }
+    const rank = (x) =>
+      ["Yesterday", "19:00", "Tomorrow", "Saturday"].indexOf(x.time);
+    function render(p, v) {
+      p.v = v;
+      let page = p.querySelector(".page");
+      p.querySelector("nav")?.remove();
+      p.insertAdjacentHTML(
+        "beforeend",
+        "<nav>" +
+          views
+            .map(
+              (k, i) =>
+                `<button class="${i === v ? "active" : ""}" onclick="render(this.closest('.phone'),${i})">${icon(k)}${k}</button>`,
+            )
+            .join("") +
+          "</nav>",
+      );
+      let active = data
+          .filter((x) => !x.done)
+          .sort((a, b) => rank(a) - rank(b)),
+        due = active.filter((x) => rank(x) < 2),
+        x = due[0];
+      page.innerHTML = `<div class="row"><h1>${views[v]}</h1><button aria-label="Add item" class="round" onclick="capture(this.closest('.phone'))">${icon("plus")}</button></div>`;
+      if (!v) {
+        page.innerHTML +=
+          `<p>Monday, 21 December · ${due.length} to review</p>` +
+          (x
+            ? `<div class="hero"><div class="row"><button onclick="detail(this,${x.id})">${art(x.id)}</button><div>${tag(x)}<h2><button onclick="detail(this,${x.id})">${esc(x.title)}</button></h2><p>${x.src} · ${rank(x) ? "19:00" : "Overdue"}</p></div></div>${actions(x)}</div>`
+            : "<h3>All caught up</h3>") +
+          (due.length > 1
+            ? "<h3>Also today</h3>" + due.slice(1).map(row).join("")
+            : "") +
+          (active.length > due.length
+            ? "<h3>Up next</h3>" + row(active[due.length])
+            : "");
+        return;
+      }
+      page.innerHTML += `<div class="field">${icon("search")}<input type="search" placeholder="Search saved items"></div><div class="chips">${["All", ...cats].map((c) => `<button class="${(p.cat || "All") === c ? "on" : ""}">${c}</button>`).join("")}</div><div class="row"><b>${v === 2 ? "Completed" : "Saved items"}</b><button class="muted">${icon("sort")}${p.sorted ? "Next review" : "Newest first"}</button></div><div class="results"></div>`;
+      page.querySelector("input").oninput = () => list(p);
+      page.querySelectorAll(".chips button").forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            p.cat = cats[i - 1];
+            page.querySelector(".on").classList.remove("on");
+            b.classList.add("on");
+            list(p);
+          }),
+      );
+      page.querySelector(".muted").onclick = (e) => {
+        p.sorted = !p.sorted;
+        e.currentTarget.innerHTML =
+          icon("sort") + (p.sorted ? "Next review" : "Newest first");
+        list(p);
+      };
+      list(p);
+    }
+    function refresh() {
+      panels.slice(1).forEach((p) => render(p, p.v));
+    }
+    let first = panels[0];
+    first.querySelector(".page").innerHTML =
+      "<h2>Reels</h2>" +
+      art(4, "big") +
+      '<h3>The last forest</h3><button class="primary" onclick="capture(panels[0],true)">Share to Loop</button>';
+    capture(first, true);
+    render(panels[1], 0);
+    render(panels[2], 1);
+    show(1);
+  </script>
+</html>
