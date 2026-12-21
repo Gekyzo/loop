@@ -1,0 +1,47 @@
+name: loop
+x-service: &service
+  image: loop:${RELEASE:?set release SHA}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  networks: [db]
+  mem_limit: 1g
+  cpus: 1.0
+  pids_limit: 64
+  stop_grace_period: 65s
+x-db: &database
+  PGHOST: ${DB_HOST:-db}
+  PGDATABASE: loop
+  PGPASSWORD_FILE: /run/secrets/password
+services:
+  migrate:
+    <<: *service
+    profiles: [maintenance]
+    command: ["python", "storage.py"]
+    environment: {<<: *database, PGUSER: loop_owner}
+    secrets:
+      - {source: owner, target: password}
+  loop-api:
+    <<: *service
+    restart: unless-stopped
+    networks: [edge, db]
+    environment: {<<: *database, PGUSER: loop_app}
+    secrets:
+      - {source: runtime, target: password}
+      - key
+    volumes: [pictures:/images]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8086/ready', timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 4
+networks:
+  db: {external: true}
+  edge: {external: true}
+volumes:
+  pictures:
+secrets:
+  owner: {file: ./secrets/owner}
+  runtime: {file: ./secrets/runtime}
+  key: {file: ./secrets/key}

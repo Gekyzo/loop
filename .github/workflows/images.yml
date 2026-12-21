@@ -1,0 +1,33 @@
+name: Loop image
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir -p build/tests
+          javac --release 8 -d build/tests src/Logic.java tests/LogicTest.java
+          java -ea -cp build/tests io.github.gekyzo.loop.LogicTest
+          RELEASE="$GITHUB_SHA" docker compose -f deploy/compose.prod.yml config -q
+          bash tests/stack.sh
+      - if: github.event_name == 'push'
+        run: |
+          docker save "loop:$GITHUB_SHA" | gzip > loop.tar.gz
+          sha256sum loop.tar.gz > SHA256SUMS
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loop-${{ github.sha }}
+          path: |
+            loop.tar.gz
+            SHA256SUMS
+          if-no-files-found: error

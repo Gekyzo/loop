@@ -2,3 +2,8 @@ build/
 .signing/
 *.apk
 *.idsig
+__pycache__/
+.env
+deploy/secrets/
+*.sqlite*
+*.bundle

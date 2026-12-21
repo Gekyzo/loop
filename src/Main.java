@@ -261,6 +261,7 @@ public class Main extends Activity {
         if(!(this instanceof Capture)){
             Reminder.sync(this);
             if(!editing)home();
+            Sync.start(this);
         }
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
@@ -273,12 +274,40 @@ public class Main extends Activity {
         if(!(this instanceof Capture)&&(editing||tab!=0)){if(!editing)tab=0;home();}
         else super.onBackPressed();
     }
+    void configureSync(){
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        pad(form,22,10);
+        String existing=prefs(this).getString("server","");
+        EditText server=field(form,existing.isEmpty()?"https://loop.polarisworks.duckdns.org":existing,"HTTPS origin");
+        server.setSingleLine();
+        EditText key=field(form,"","Access key");
+        key.setInputType(129);
+        new AlertDialog.Builder(this).setTitle("Sync with Loop web")
+            .setMessage("Connecting merges all items and screenshots with your private server.")
+            .setView(form).setNegativeButton("Cancel",null)
+            .setNeutralButton("Disconnect",(d,i)->prefs(this).edit().remove("session").remove("server").remove("key").apply())
+            .setPositiveButton("Sync now",(d,i)->{
+                String url=server.getText().toString().trim().replaceFirst("/+$","");
+                String token=key.getText().toString().trim();
+                if(token.isEmpty()&&url.equals(existing))token=prefs(this).getString("key","");
+                if(!url.matches("https://[a-zA-Z0-9.-]+(:[0-9]+)?")||token.isEmpty()){
+                    toast("Enter an HTTPS origin and access key");return;
+                }
+                SharedPreferences.Editor settings=prefs(this).edit();
+                if(!existing.equals(url))for(String k:prefs(this).getAll().keySet())
+                    if(k.startsWith("uploaded-"))settings.remove(k);
+                settings.putString("session",java.util.UUID.randomUUID().toString()).putString("server",url).putString("key",token).apply();
+                Sync.start(this,true);
+            }).show();
+    }
     void home(){
         editing=false;
         String[] names={"Today","Library","Completed"};
         page(names[tab]);
         if(tab==0){
             summary=text(body,"",13,GREY);
+            button(body,"Sync with Loop web",SOFT,this::configureSync);
             if(!enabled(this))button(body,"Enable daily reminders",SOFT,this::permission);
         }else{
             EditText q=field(body,search,"Search titles, links and notes");
@@ -344,10 +373,11 @@ public class Main extends Activity {
         put(x,"done",true);save(x);
     }
     void save(JSONObject x){
-        if(!prefs(this).edit().putString(x.optString("id"),x.toString()).commit()){
+        if(!Sync.save(this,x,false)){
             toast("Storage error. Please try again.");return;
         }
         pending="";
+        Sync.start(this);
         Reminder.sync(this);
         toast(x.optBoolean("done")?"Completed · Reopen from Completed":"Saved to Loop");
         if(this instanceof Capture)finish();else home();
@@ -465,7 +495,8 @@ public class Main extends Activity {
             if(!done)button(actions,"Mark done",LIME,()->complete(x));
             button(body,"Delete item",PAPER,()->new AlertDialog.Builder(this).setTitle("Delete permanently?")
                 .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,i)->{
-                    if(!prefs(this).edit().remove(x.optString("id")).commit()){toast("Delete failed");return;}
+                    if(!Sync.save(this,x,true)){toast("Delete failed");return;}
+                    Sync.start(this);
                     if(x.has("image"))deleteFile(x.optString("image"));
                     Reminder.sync(this);if(this instanceof Capture)finish();else home();
                 }).show());

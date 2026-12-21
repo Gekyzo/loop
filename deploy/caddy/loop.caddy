@@ -1,0 +1,37 @@
+loop.{$APPS_DOMAIN} {
+	@private path /ready /live
+	respond @private 404
+	request_body {
+		max_size 33554432
+	}
+	@assets {
+		method GET HEAD
+		path / /index.html /app.js /app.webmanifest /style.css /loop192.png /loop512.png /sw.js
+		not header Authorization *
+	}
+	handle @assets {
+		# Never forward share-target queries, cookies or credentials to Pages.
+		@home path /
+		rewrite @home /index.html
+		rewrite * /loop/site{path}?
+		header {
+			Content-Security-Policy "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+			Referrer-Policy no-referrer
+			Cache-Control no-cache
+			X-Content-Type-Options nosniff
+		}
+		reverse_proxy https://gekyzo.github.io {
+			header_up -*
+			header_up Host gekyzo.github.io
+		}
+	}
+	handle {
+		reverse_proxy loop-api:8086 {
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 65s
+				max_conns_per_host 8
+			}
+		}
+	}
+}

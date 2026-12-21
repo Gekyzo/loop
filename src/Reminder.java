@@ -14,7 +14,8 @@ public class Reminder extends BroadcastReceiver {
         List<JSONObject> out=new ArrayList<>();
         for(Map.Entry<String,?> e:prefs(c).getAll().entrySet())
             if(e.getKey().startsWith("item-"))try{
-                out.add(new JSONObject((String)e.getValue()));
+                JSONObject item=new JSONObject((String)e.getValue());
+                if(!item.optBoolean("deleted"))out.add(item);
             }catch(JSONException ignored){}
         return out;
     }

@@ -1,0 +1,38 @@
+x-loop: &loop
+  image: ${LOOP_IMAGE:-loop:dev}
+  environment:
+    PGHOST: postgres
+    PGUSER: postgres
+    PGDATABASE: loop
+    PGPASSWORD: ${LOOP_DB_PASSWORD:?generate a disposable password}
+    LOOP_KEY_FILE: /images/key
+  volumes: [pictures:/images]
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: loop
+      POSTGRES_PASSWORD: ${LOOP_DB_PASSWORD}
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "loop"]
+      interval: 2s
+      retries: 20
+  migrate:
+    <<: *loop
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: ["sh", "-ec", "umask 077; test -s /images/key || python -c 'import secrets; print(secrets.token_urlsafe())' > /images/key; python storage.py"]
+  api:
+    <<: *loop
+    build: .
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:${PORT:-8086}:8086"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8086/ready', timeout=4)"]
+      interval: 3s
+      retries: 12
+volumes:
+  pictures:
+  postgres:

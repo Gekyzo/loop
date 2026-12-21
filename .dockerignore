@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!server.py
+!storage.py
+!images.py
+!validation.py
+!import_loop.py
+!database/migrations/*.sql
+!web/*.png
+!web/*.js
+!web/*.html
+!web/*.css
+!web/*.webmanifest

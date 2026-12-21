@@ -1,0 +1,51 @@
+name: Deploy Loop
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful main or protected release tag image workflow run ID
+        required: true
+permissions:
+  actions: read
+  contents: read
+concurrency: loop-production
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: [self-hosted, loop-production]
+    steps:
+      - name: Verify release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run_id }}
+        shell: bash
+        run: |
+          [[ $RUN =~ ^[0-9]+$ ]]
+          work=$(mktemp -d)
+          cd "$work"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -er '
+            select(.path == ".github/workflows/images.yml" and .event == "push" and
+              .conclusion == "success" and (.head_branch == "main" or (.head_branch | startswith("v")))) | .head_sha')
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          # Only ship commits already reviewed and merged into main.
+          gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status | grep -Ex 'ahead|identical'
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "loop-$sha"
+          grep -Ex '[0-9a-f]{64}  loop.tar.gz' SHA256SUMS | sha256sum -c -
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+      - name: Transfer to restricted receiver
+        shell: bash
+        env:
+          HOST: ${{ vars.LOOP_HOST }}
+          KNOWN_HOSTS: ${{ secrets.LOOP_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.LOOP_SSH_KEY }}
+        run: |
+          cd "$WORK"
+          trap 'rm -f identity known_hosts loop.tar.gz SHA256SUMS' EXIT
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > identity
+          printf '%s\n' "$KNOWN_HOSTS" > known_hosts
+          ssh -F /dev/null -i identity -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=known_hosts "loop-deploy@$HOST" \
+            "release $SHA $(sha256sum loop.tar.gz | cut -d' ' -f1)" < loop.tar.gz

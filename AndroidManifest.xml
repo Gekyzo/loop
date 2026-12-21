@@ -1,5 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.gekyzo.loop" android:versionCode="3" android:versionName="0.3">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.gekyzo.loop" android:versionCode="4" android:versionName="0.4">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <application android:enableOnBackInvokedCallback="false" android:label="Loop" android:allowBackup="false" android:icon="@drawable/loop" android:theme="@android:style/Theme.Material.Light.NoActionBar">
