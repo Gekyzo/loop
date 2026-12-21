@@ -13,7 +13,8 @@ if git ls-remote --exit-code origin refs/heads/gh-pages >/dev/null; then
 fi
 mkdir "$work/site"
 git archive "$sha:web" | tar -xf - -C "$work/site"
-sed -i "s/loop-v2/loop-$sha/" "$work/site/sw.js"
+sed -Ei "s/loop-v[0-9]+/loop-$sha/" "$work/site/sw.js"
+grep -Fq "loop-$sha" "$work/site/sw.js"
 touch "$work/.nojekyll"
 cat > "$work/index.html" <<'HTML'
 <!doctype html>
