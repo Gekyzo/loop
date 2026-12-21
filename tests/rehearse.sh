@@ -74,16 +74,19 @@ assert names
 for name in names:
     assert images.digest(images.DATA/name) == images.digest(Path('/tmp/restored')/name)
 PY
-for pair in auth_app:loop loop_app:auth; do
-    role=${pair%:*}
-    pass=$AUTH_APP_PASSWORD
-    if [[ $role == loop_app ]]; then pass=$LOOP_DB_PASSWORD; fi
-    if printf '%s\n' "$pass" | docker compose exec -T postgres sh -ec '
-        read -r PGPASSWORD
-        export PGPASSWORD
-        psql -h postgres -U "$1" -d "$2" -c "SELECT 1"' sh "$role" "${pair#*:}" 2>"$fixture/denial"; then exit 1; fi
-    grep -q 'permission denied for database' "$fixture/denial"
+docker compose stop api loop-auth
+for pair in loop-auth:loop api:auth; do
+    docker compose run --rm --no-deps -T "${pair%:*}" python - "${pair#*:}" <<'PY'
+import psycopg, sys
+try:
+    psycopg.connect(dbname=sys.argv[1],connect_timeout=4)
+except psycopg.OperationalError as error:
+    assert 'permission denied for database' in str(error)
+else:
+    raise AssertionError('Cross-database connection allowed')
+PY
 done
+docker compose up -d --wait loop-auth api
 docker compose run --rm -T --no-deps --entrypoint python auth-admin - <<'PY'
 import service, tempfile
 from pathlib import Path
