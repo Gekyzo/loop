@@ -1,11 +1,10 @@
 x-loop: &loop
   image: ${LOOP_IMAGE:-loop:dev}
-  environment:
+  environment: &env
     PGHOST: postgres
-    PGUSER: postgres
+    PGUSER: loop_owner
     PGDATABASE: loop
     PGPASSWORD: ${LOOP_DB_PASSWORD:?generate a disposable password}
-    LOOP_KEY_FILE: /images/key
   volumes: [pictures:/images]
 services:
   postgres:
@@ -18,21 +17,38 @@ services:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "loop"]
       interval: 2s
       retries: 20
+  auth-admin:
+    profiles: [maintenance]
+    image: ${AUTH_IMAGE:-loop-auth:dev}
+    environment: {<<: *env, PGUSER: auth_owner, PGDATABASE: auth, PGPASSWORD: "${AUTH_OWNER_PASSWORD}"}
+    entrypoint: ["python","service.py"]
+    command: ["migrate"]
+  loop-auth:
+    image: ${AUTH_IMAGE:-loop-auth:dev}
+    build: ./auth
+    mem_limit: 384m
+    environment: {<<: *env, PGUSER: auth_app, PGDATABASE: auth, PGPASSWORD: "${AUTH_APP_PASSWORD}"}
+    secrets: [client]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import http.client as h; c=h.HTTPConnection('127.0.0.1',8091,timeout=4); c.request('POST','/ready',b'{}',{'X-Client':open('/run/secrets/client').read().strip()}); assert c.getresponse().status==200"]
+      interval: 2s
+      retries: 12
   migrate:
     <<: *loop
-    depends_on:
-      postgres: {condition: service_healthy}
-    command: ["sh", "-ec", "umask 077; test -s /images/key || python -c 'import secrets; print(secrets.token_urlsafe())' > /images/key; python storage.py"]
+    profiles: [maintenance]
+    command: ["python","storage.py"]
   api:
     <<: *loop
     build: .
-    depends_on:
-      migrate: {condition: service_completed_successfully}
+    environment: {<<: *env, PGUSER: loop_app, LOOP_OWNER: "${LOOP_OWNER:-}", LOOP_ORIGIN: "http://127.0.0.1:${PORT:-8086}"}
+    secrets: [client]
     ports: ["127.0.0.1:${PORT:-8086}:8086"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8086/ready', timeout=4)"]
       interval: 3s
       retries: 12
+secrets:
+  client: {file: "${CLIENT_FILE}"}
 volumes:
   pictures:
   postgres:

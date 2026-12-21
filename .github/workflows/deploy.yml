@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Successful main or protected release tag image workflow run ID
+        description: Successful paired Loop and auth main or protected release tag image workflow run ID
         required: true
 permissions:
   actions: read

@@ -14,17 +14,30 @@ import images
 import import_loop
 import storage
 
-KEY = Path(os.environ['LOOP_KEY_FILE']).read_text().strip()
+import sys
+PASSWORD = sys.stdin.readline().rstrip('\n')
 
 
-def request(path, data=None, method=None, key=KEY):
+def request(path, data=None, method=None, key=None):
+    headers = {'X-Loop':'android','Content-Type':'application/json'}
+    if key != '':
+        headers['Authorization'] = 'Bearer ' + (key or KEY)
     req = urllib.request.Request('http://127.0.0.1:8086' + path, data,
-                                 {'Authorization': 'Bearer ' + key}, method=method)
+                                 headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=15) as result:
             return result.status, result.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
+
+
+def login():
+    status, body = request('/auth/login', json.dumps(dict(username='Ciro',password=PASSWORD)).encode(), key='')
+    assert status == 200, status
+    return json.loads(body)['token']
+
+
+KEY = login()
 
 
 class SyncTest(unittest.TestCase):
@@ -80,7 +93,7 @@ class SyncTest(unittest.TestCase):
             self.assertEqual(request(path, body, key='invalid')[0], 401)
         conn = http.client.HTTPConnection('127.0.0.1', 8086, timeout=5)
         self.addCleanup(conn.close)
-        conn.request('POST', '/sync', headers={'Authorization': 'Bearer '+KEY,
+        conn.request('POST', '/sync', headers={'X-Loop':'android','Authorization': 'Bearer '+KEY,
                                                'Content-Length': str(images.LIMIT+1)})
         self.assertEqual(conn.getresponse().status, 413)
 

@@ -11,3 +11,4 @@
 !web/*.html
 !web/*.css
 !web/*.webmanifest
+!auth_client.py

@@ -16,8 +16,12 @@ trap resume ERR
 docker exec "${DB_CONTAINER:-pwa-server-db-1}" sh -ec \
     'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U "$POSTGRES_USER" -Fc loop' > "$stage/loop.dump"
 compose run -T --rm --no-deps loop-api tar -C /images -cf - . > "$stage/images.tar"
+docker exec "${DB_CONTAINER:-pwa-server-db-1}" sh -ec \
+    'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U "$POSTGRES_USER" -Fc auth' > "$stage/auth.dump"
+docker exec -i "${DB_CONTAINER:-pwa-server-db-1}" pg_restore -l < "$stage/auth.dump" | grep 'TABLE DATA public users'
 cp current "$stage/"
 resume
 trap - ERR
-(cd "$stage" && restic backup --tag loop loop.dump images.tar current)
+(cd "$stage" && sha256sum current loop.dump auth.dump images.tar > SHA256SUMS && restic backup --tag loop loop.dump auth.dump images.tar current SHA256SUMS)
+compose run -T --rm --no-deps auth-admin cleanup </dev/null
 bash collect.sh

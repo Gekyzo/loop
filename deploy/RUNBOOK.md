@@ -1,6 +1,6 @@
 # Loop on Hetzner
 
-## Deployment record
+## Original deployment record (historical)
 
 On 2026-12-21 the first production release was deployed at
 https://loop.polarisworks.duckdns.org/ using the tested image from
@@ -53,10 +53,10 @@ set -eu
 cd /home/deploy/loop
 umask 077
 mkdir -m 700 secrets
-for name in owner runtime key; do openssl rand -hex 32 > "secrets/$name"; done
+for name in owner runtime; do test -e "secrets/$name" || openssl rand -hex 32 > "secrets/$name"; done
 LOOP_OWNER_PASSWORD=$(cat secrets/owner) LOOP_APP_PASSWORD=$(cat secrets/runtime) \
  OWNER_CONN_LIMIT=1 APP_CONN_LIMIT=2 bash /srv/pwa-server/scripts/db/create-app.sh loop
-sudo chown 10001:10001 secrets/{owner,runtime,key}
+sudo chown 10001:10001 secrets/{owner,runtime}
 ```
 
 The helper preserves existing passwords. For a retry reuse the existing files.
@@ -64,10 +64,57 @@ The migration narrows default grants and protects migration history. Confirm
 loop_app has no CREATE on public, no UPDATE on migrations, no DELETE on items
 and no CONNECT on other private app databases using has_database_privilege.
 Stop on unexpected grants. Keep the owner password out of the API.
-Rotate the shared key by replacing secrets/key with a new random file of the
-same ownership and permissions and force-recreating loop-api. Reconnect every
-device with the new key. For DB rotation pause Loop, change each role with
-psql's interactive password command, replace its file and recreate the API.
+## Private authentication and recovery
+
+Use only paired CI images from the same commit. Check the archive on both
+hosts. Before the first switch take a locked snapshot, check SHA256SUMS,
+restore in isolation and preserve the original configuration, Pages SHA,
+worker SHA, image and key in a 0700 rollback directory. Keep the key
+unmounted after cutover. No public registration, identity linking or SSO.
+
+Check the cluster for conflicting auth roles or databases first. With umask
+077 create separate random 32-byte hex files secrets/auth_owner,
+secrets/auth_runtime and secrets/client once. Use the reviewed pwa-server
+create-app.sh auth with OWNER_CONN_LIMIT=1 APP_CONN_LIMIT=2 and
+AUTH_OWNER_PASSWORD and AUTH_APP_PASSWORD from the respective files.
+Use psql \getenv for secrets inside the helper to avoid password arguments.
+Keep files 0400 for UID 10001 in a 0700 directory. Never rotate on retry.
+Check both directions of database isolation. Keep Caddy as the only ingress.
+Caddy supplies the HTTPS scheme and overwrites untrusted forwarded addresses.
+
+Set RELEASE to the tested commit and use docker compose -p loop -f
+compose.prod.yml in the release directory. For initial setup supply a fresh
+placeholder LOOP_OWNER only to the admin job. Run auth-admin migrate,
+then auth-admin create ciro with the password on stdin. Set LOOP_OWNER in
+.env to the returned UUID before starting either runtime. Never derive it
+from a login. Wait for loop-auth health, run migrate, then wait for loop-api.
+Use run -T --rm --no-deps for all jobs. Keep the existing loop_pictures.
+Verify public login and empty sync, logout and denied replay. Never log
+headers, credentials, library content or proxy queries.
+
+Generate an initial or recovery credential on the operator computer.
+Use a fresh filename for each reset and preserve existing files.
+
+```bash
+umask 077
+mkdir -p -m 700 ~/.config/loop
+(set -C; openssl rand -hex 32 > ~/.config/loop/recovery)
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+  -i ~/.ssh/pwa_server_ed25519 deploy@pwa-server-1 \
+  'cd loop && export RELEASE=$(cat current) && docker compose -p loop -f compose.prod.yml run -T --rm --no-deps auth-admin reset ciro' \
+  < ~/.config/loop/recovery
+```
+
+Reset invalidates every session. To revoke without changing the password,
+use revoke-all ciro with stdin from /dev/null. Use the web account dialog to
+change the temporary password, verify sign-in, then remove the temporary file.
+Daily snapshot.sh runs auth-admin cleanup. Treat auth.dump as a credential.
+Restore it only into a separate auth database with matching roles, revoke all
+sessions before networking, verify grants, UUID and passwords and reconcile
+writes before switching. Never drop live databases or volumes. If access
+isolation fails stop loop-api immediately and leave static Pages available.
+Revert both images, Compose, Pages and worker together only if safe.
+Do not reactivate a compromised key. Recheck neighboring sites.
 
 ## Route and release
 

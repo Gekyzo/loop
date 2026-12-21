@@ -14,10 +14,12 @@ head -c 536870913 > "$archive"
 [[ $(stat -c%s "$archive") -le 536870912 ]]
 echo "$digest  $archive" | sha256sum -c -
 docker load -i "$archive"
-docker image inspect "loop:$RELEASE" >/dev/null
+docker image inspect "loop:$RELEASE" "loop-auth:$RELEASE" >/dev/null
 previous=$(cat current 2>/dev/null || true)
 compose() { docker compose -f compose.prod.yml "$@"; }
-compose run --rm --no-deps migrate
+compose run -T --rm --no-deps auth-admin migrate </dev/null
+compose up -d --no-deps --wait --wait-timeout 90 loop-auth
+compose run -T --rm --no-deps migrate </dev/null
 if ! compose up -d --no-deps --wait --wait-timeout 90 loop-api ||
    ! curl -fsS --max-time 10 "$(cat origin)/sw.js" | grep -Fq "loop-$RELEASE"; then
     compose stop loop-api

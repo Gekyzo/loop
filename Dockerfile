@@ -2,7 +2,7 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && mkdir /images && chown 10001:10001 /images
-COPY server.py storage.py images.py validation.py import_loop.py ./
+COPY auth_client.py server.py storage.py images.py validation.py import_loop.py ./
 COPY database database
 COPY web web
 ARG RELEASE=dev

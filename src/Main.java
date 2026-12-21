@@ -281,24 +281,30 @@ public class Main extends Activity {
         String existing=prefs(this).getString("server","");
         EditText server=field(form,existing.isEmpty()?"https://loop.polarisworks.duckdns.org":existing,"HTTPS origin");
         server.setSingleLine();
-        EditText key=field(form,"","Access key");
-        key.setInputType(129);
+        if (prefs(this).contains("sealed")) {
+            new AlertDialog.Builder(this).setTitle("Signed in as "+prefs(this).getString("username",""))
+                .setMessage(existing).setNegativeButton("Cancel",null)
+                .setNeutralButton("Sign out",(d,i)->Sync.disconnect(this))
+                .setPositiveButton("Sync now",(d,i)->Sync.start(this,true)).show();
+            return;
+        }
+        EditText username=field(form,"","Username");
+        username.setSingleLine();
+        username.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
+        EditText password=field(form,"","Password");
+        password.setInputType(129);
+        password.setSaveEnabled(false);
+        password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
         new AlertDialog.Builder(this).setTitle("Sync with Loop web")
-            .setMessage("Connecting merges all items and screenshots with your private server.")
+            .setMessage("Sign in and merge all items and screenshots with this server?")
             .setView(form).setNegativeButton("Cancel",null)
-            .setNeutralButton("Disconnect",(d,i)->prefs(this).edit().remove("session").remove("server").remove("key").apply())
-            .setPositiveButton("Sync now",(d,i)->{
+            .setPositiveButton("Sign in and merge",(d,i)->{
                 String url=server.getText().toString().trim().replaceFirst("/+$","");
-                String token=key.getText().toString().trim();
-                if(token.isEmpty()&&url.equals(existing))token=prefs(this).getString("key","");
-                if(!url.matches("https://[a-zA-Z0-9.-]+(:[0-9]+)?")||token.isEmpty()){
-                    toast("Enter an HTTPS origin and access key");return;
+                if(!url.matches("https://[a-zA-Z0-9.-]+(:[0-9]+)?")){
+                    toast("Enter an HTTPS origin");return;
                 }
-                SharedPreferences.Editor settings=prefs(this).edit();
-                if(!existing.equals(url))for(String k:prefs(this).getAll().keySet())
-                    if(k.startsWith("uploaded-"))settings.remove(k);
-                settings.putString("session",java.util.UUID.randomUUID().toString()).putString("server",url).putString("key",token).apply();
-                Sync.start(this,true);
+                Sync.login(this,url,username.getText().toString(),password.getText().toString());
+                password.setText("");
             }).show();
     }
     void home(){

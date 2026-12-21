@@ -40,3 +40,4 @@ label>*{display:block;margin-top:5px;width:100%;font-size:16px;font-weight:400}
 #remove{color:#942d24}
 #pair p{margin:15px 0}
 #empty{text-align:center;padding:50px 16px}
+[hidden]{display:none!important} #message{color:inherit} #connection form{overflow:auto;max-height:82dvh}

@@ -11,6 +11,8 @@ async function run(browser) {
     await page.setInputFiles('#photo','web/loop192.png')
     await page.click('#details .primary')
     await page.waitForSelector('#editor',{state:'hidden'})
+    await page.reload()
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller)
     await page.context().setOffline(true)
     await page.reload()
     await page.getByText('Library',{exact:true}).click()
@@ -34,7 +36,7 @@ async function run(browser) {
     const download = page.waitForEvent('download')
     await page.click('#backup')
     const file = await (await download).path()
-    const fresh = await browser.newPage()
+    const fresh = await (await browser.newContext()).newPage()
     fresh.setDefaultTimeout(8000)
     await fresh.goto(origin)
     await fresh.click('#sync')
@@ -44,10 +46,58 @@ async function run(browser) {
     await fresh.waitForSelector('article img')
     assert.equal(await fresh.locator('article h3').textContent(),'Offline book')
     await fresh.click('#sync')
-    await fresh.fill('#key',process.env.TEST_KEY)
+    const password = require('fs').readFileSync(process.env.LOGIN_FILE,'utf8').trim()
+    fresh.on('dialog', dialog => dialog.accept())
+    await fresh.fill('#username','ciro')
+    await fresh.fill('#password',password)
     await fresh.click('#pair .primary')
     await fresh.getByText('✓ Synced').waitFor()
+    await fresh.reload()
+    await fresh.getByText('✓ Synced').waitFor()
+    const [cookie] = await fresh.context().cookies()
+    assert(cookie.secure && cookie.httpOnly && cookie.sameSite === 'Strict')
+    assert(!await fresh.evaluate(async () => localStorage.loopKey || (await Promise.all(
+        (await caches.keys()).map(async k => (await (await caches.open(k)).keys()).some(r=>/auth|sync|images/.test(r.url))))).some(Boolean)))
+    await fresh.click('#sync')
+    await fresh.screenshot({path:'build/browser/account.png'})
+    await fresh.context().setOffline(true)
+    await fresh.click('#disconnect')
+    await fresh.getByText('Sign out pending',{exact:true}).waitFor()
+    await fresh.context().setOffline(false)
+    await fresh.waitForFunction(() => !localStorage.pendingLogout)
+    assert.equal((await fresh.context().cookies()).length,0)
+    await fresh.click('#sync')
+    await fresh.fill('#username','ciro')
+    await fresh.fill('#password',password)
+    await fresh.click('#submit')
+    await fresh.getByText('✓ Synced').waitFor()
     assert.equal(await fresh.evaluate(async () => !!await caches.match('/sync')),false)
+    const second = await fresh.context().newPage()
+    await second.goto(origin)
+    await second.getByText('✓ Synced').waitFor()
+    await fresh.click('#sync')
+    await second.evaluate(() => {
+        const original = window.fetch
+        window.fetch = async (...args) => {
+            const response = await original(...args)
+            if (args[0] !== '/sync') return response
+            window.fetch = original
+            await new Promise(resolve => { window.resumeSync = resolve })
+            return new Response(JSON.stringify([{id:'item-late',deleted:true,updated:1}]))
+        }
+        window.ononline()
+    })
+    await second.waitForFunction(() => !!window.resumeSync)
+    await fresh.click('#disconnect')
+    await second.evaluate(() => window.resumeSync())
+    await second.waitForFunction(() => !localStorage.pendingLogout)
+    assert.equal(await second.evaluate(async () => new Promise(resolve => {
+        const db = indexedDB.open('loop')
+        db.onsuccess = () => {
+            const row = db.result.transaction('items').objectStore('items').get('item-late')
+            row.onsuccess = () => resolve(!!row.result)
+        }
+    })),false)
 }
 chromium.launch({channel:'chrome'}).then(async browser => {
     try { await run(browser) } finally { await browser.close() }

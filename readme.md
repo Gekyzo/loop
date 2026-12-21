@@ -14,29 +14,15 @@ Loop works locally by default. Android backup is disabled. Uninstalling removes 
 
 ## Web app and optional shared database
 
-[Install Loop](https://loop.polarisworks.duckdns.org/) · [GitHub Pages](https://gekyzo.github.io/loop/). The PWA works offline without an account. Sync requires the private library key.
+[Install Loop](https://loop.polarisworks.duckdns.org/) · [GitHub Pages](https://gekyzo.github.io/loop/). The PWA works offline without an account. Sync requires the private owner account.
 
 [Mobile screenshot](docs/loop-web.png)
 
-Run the local PostgreSQL stack with Docker Compose. Keep the generated password for later restarts. For Hetzner, follow the [deployment runbook](deploy/RUNBOOK.md).
+Select **Connect**, enter your username and password, and confirm the merge of local items and screenshots. Only connect trusted personal devices. The browser keeps an HttpOnly session cookie for up to 30 days. Sign out leaves local items and images available offline. Reconnect after offline sign-out to finish revocation. Select the sync status to change your password and sign out all devices.
 
-```sh
-umask 077
-test -f .env || echo "LOOP_DB_PASSWORD=$(openssl rand -hex 32)" > .env
-docker compose up --build -d --wait
-```
+Install the signed APK over the existing installation. Select **Today → Sync with Loop web**, check the HTTPS origin, then sign in and merge. Use one server per library. Each browser origin has separate local storage. Never clear it to troubleshoot a failed sign-in.
 
-Open [Loop on localhost](http://localhost:8086) and use the browser’s install option. Select **Connect** and enter the key printed by running `docker compose exec api cat /images/key` in another terminal. Keep the key private. Anyone with it can read, change or delete the entire library. Only connect trusted personal devices. The browser remembers the key and caches records and images in IndexedDB for offline use. Disconnecting stops future sync and leaves local copies intact. Clear site data to remove them after confirming sync.
-
-For phone access, serve the same process at the root of a dedicated HTTPS origin reachable by both devices. For example, with a domain pointing to a host running Caddy and Loop, use this Caddyfile block, replacing the example hostname.
-
-```caddyfile
-loop.example.com {
-    reverse_proxy 127.0.0.1:8086
-}
-```
-
-Keep the server running. Avoid logging query strings because web share targets can include private text. Open the **HTTPS address** in the browser you plan to use and connect there. Each browser origin has separate local storage. Install the updated APK as described below, then select **Today → Sync with Loop web** in Android. Enter the HTTPS origin and the same key. **Sync now** merges existing items and screenshots on both devices. Use one server per library.
+The root Compose project is a disposable test fixture. Run it with the test script below. For private hosting use [the deployment runbook](deploy/RUNBOOK.md), set the exact public HTTPS origin in production Compose and configure Caddy as the only trusted ingress.
 
 - Android syncs when the main activity resumes and after local changes. The PWA syncs on open, return, reconnect, edits and every minute while visible. After scheduling on the web, open Android to fetch the change before the review time. Daily notifications run on Android only.
 - Review times follow local wall time. Keep device clocks accurate. The most recent edit of an item wins, with the server keeping the first edit on a tie. Deletion wins over edits. Deleted IDs remain to prevent stale copies returning.

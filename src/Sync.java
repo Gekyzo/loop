@@ -1,6 +1,8 @@
 package io.github.gekyzo.loop;
 
 import android.content.*;
+import android.security.keystore.*;
+import javax.crypto.*;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -13,15 +15,95 @@ class Sync {
     static final ExecutorService queue = Executors.newSingleThreadExecutor();
     final Context context;
     final SharedPreferences store;
-    final String server, key, session;
+    final String server, sealed, session;
+    String key;
 
     Sync(Context c) {
         context = c.getApplicationContext();
         store = prefs(context);
         server = store.getString("server", "");
         session = store.getString("session", "");
-        key = store.getString("key", "");
+        sealed = store.getString("sealed", "");
+        if (store.contains("key")) {
+            SharedPreferences.Editor cleanup = store.edit().remove("key");
+            for (String k : store.getAll().keySet()) if (k.startsWith("uploaded-")) cleanup.remove(k);
+            cleanup.apply();
+        }
     }
+
+    static String protect(String origin, String value, boolean encrypt) throws Exception {
+        java.security.KeyStore keys = java.security.KeyStore.getInstance("AndroidKeyStore");
+        keys.load(null);
+        String alias = "loop-session";
+        if (!keys.containsAlias(alias) && encrypt) {
+            KeyGenerator generator = KeyGenerator.getInstance("AES","AndroidKeyStore");
+            generator.init(new KeyGenParameterSpec.Builder(alias,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());
+            generator.generateKey();
+        }
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        java.security.Key key = keys.getKey(alias, null);
+        byte[] aad = origin.getBytes(StandardCharsets.UTF_8);
+        if (encrypt) {
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+            cipher.updateAAD(aad);
+            return Base64.getEncoder().encodeToString(cipher.getIV()) + "." +
+                    Base64.getEncoder().encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+        }
+        String[] parts = value.split("[.]");
+        cipher.init(Cipher.DECRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128,
+                Base64.getDecoder().decode(parts[0])));
+        cipher.updateAAD(aad);
+        return new String(cipher.doFinal(Base64.getDecoder().decode(parts[1])), StandardCharsets.UTF_8);
+    }
+
+    static void disconnect(Main activity) {
+        Sync old = new Sync(activity);
+        old.store.edit().remove("session").remove("sealed").remove("username").apply();
+        if (old.sealed.isEmpty()) return;
+        queue.execute(() -> {
+            try {
+                old.key = protect(old.server,old.sealed,false);
+                old.post("/auth/logout",new JSONObject());
+            } catch (Exception e) {
+                activity.runOnUiThread(() -> activity.toast("Signed out locally. Server session may still be active."));
+            }
+        });
+    }
+
+    JSONObject post(String path, JSONObject data) throws Exception {
+        byte[] body = data.toString().getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        request(path,"POST",new ByteArrayInputStream(body),body.length,out);
+        return new JSONObject(out.toString("UTF-8"));
+    }
+
+    static void login(Main activity, String origin, String name, String password) {
+        disconnect(activity);
+        String attempt = UUID.randomUUID().toString();
+        prefs(activity).edit().putString("server",origin).putString("session",attempt).apply();
+        Sync sync = new Sync(activity);
+        activity.toast("Signing in…");
+        queue.execute(() -> {
+            try {
+                JSONObject result = sync.post("/auth/login",new JSONObject()
+                        .put("username",name).put("password",password));
+                String value = protect(origin,result.getString("token"),true);
+                activity.runOnUiThread(() -> {
+                    if (!sync.connected()) return;
+                    sync.store.edit().putString("sealed",value).putString("username",result.optString("username")).apply();
+                    start(activity,true);
+                });
+            } catch (Exception e) {
+                activity.runOnUiThread(() -> {
+                    if (sync.connected()) activity.toast("Sign-in failed. Check connection and credentials.");
+                });
+            }
+        });
+    }
+
+    static class Expired extends IOException {}
 
     static boolean save(Context c, JSONObject x, boolean deleted) {
         String id = x.optString("id");
@@ -38,9 +120,11 @@ class Sync {
 
     static void start(Main activity, boolean manual) {
         Sync sync = new Sync(activity);
-        if (sync.server.isEmpty()) return;
+        if (sync.sealed.isEmpty()) return;
         queue.execute(() -> {
             try {
+                if (!sync.connected()) return;
+                sync.key = protect(sync.server,sync.sealed,false);
                 JSONArray result = sync.exchange();
                 activity.runOnUiThread(() -> {
                     if (!sync.connected()) return;
@@ -49,32 +133,38 @@ class Sync {
                 });
             } catch (Exception e) {
                 activity.runOnUiThread(() -> {
-                    if (sync.connected() && !activity.isDestroyed()) activity.toast("Sync failed · kept local changes");
+                    if (!sync.connected()) return;
+                    if (e instanceof Expired || e instanceof java.security.GeneralSecurityException) {
+                        sync.store.edit().remove("sealed").remove("session").remove("username").apply();
+                        activity.toast("Session expired. Sign in again.");
+                    } else if (!activity.isDestroyed()) activity.toast("Sync failed · kept local changes");
                 });
             }
         });
     }
 
     boolean connected() {
-        return server.equals(store.getString("server", "")) && key.equals(store.getString("key", ""))
+        return server.equals(store.getString("server", "")) && sealed.equals(store.getString("sealed", ""))
                 && session.equals(store.getString("session", ""));
     }
 
     boolean request(String path, String method, InputStream input, long size, OutputStream out) throws IOException {
-        if (!connected()) throw new IOException();
+        if (!path.equals("/auth/logout") && !connected()) throw new IOException();
         HttpURLConnection conn = (HttpURLConnection)new URL(server + path).openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(20000);
             conn.setRequestMethod(method);
-            conn.setRequestProperty("Authorization", "Bearer " + key);
+            conn.setRequestProperty("X-Loop","android");
+            if (key != null) conn.setRequestProperty("Authorization", "Bearer " + key);
             if (input != null) {
                 conn.setDoOutput(true);
                 conn.setFixedLengthStreamingMode(size);
                 conn.setRequestProperty("Content-Type", method.equals("POST") ? "application/json" : "application/octet-stream");
                 try (OutputStream body = conn.getOutputStream()) { transfer(input, body); }
             }
+            if (conn.getResponseCode() == 401 || conn.getResponseCode() == 403) throw new Expired();
             if (method.equals("HEAD") && conn.getResponseCode() == 404) return false;
             if (conn.getResponseCode() != 200) throw new IOException();
             try (InputStream response = conn.getInputStream()) { transfer(response, out); }
@@ -123,7 +213,7 @@ class Sync {
                 try (OutputStream stream = new FileOutputStream(temp)) {
                     request("/images/"+name, "GET", null, 0, stream);
                 }
-                if (!temp.renameTo(file)) throw new IOException();
+                if (!connected() || !temp.renameTo(file)) throw new IOException();
             }
         }
         return result;

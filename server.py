@@ -3,10 +3,9 @@ from http import HTTPStatus
 import json
 import logging
 import os
-import time
 from pathlib import Path
 import re
-import secrets
+import auth_client
 import tempfile
 
 import images
@@ -18,23 +17,7 @@ TYPES = {'html':'text/html', 'js':'text/javascript', 'css':'text/css',
          'webmanifest':'application/manifest+json', 'png':'image/png'}
 logging.getLogger('psycopg').disabled = True
 logging.getLogger('psycopg.pool').disabled = True
-token = Path(os.environ.get('LOOP_KEY_FILE', '/run/secrets/key')).read_text().strip()
-if len(token) < 32:
-    raise RuntimeError('Invalid key')
-AUTH = ('Bearer ' + token).encode()
 pool = storage.pool()
-failures = {}
-
-
-def unauthorized(env):
-    # Bound failed attempts per proxy client and worker. Caddy sets X-Forwarded-For.
-    address = env.get('HTTP_X_FORWARDED_FOR', env.get('REMOTE_ADDR', '')).split(',')[-1].strip()
-    minute = int(time.monotonic() // 60)
-    if len(failures) >= 4096:
-        failures.clear()
-    key = (address, minute)
-    failures[key] = failures.get(key, 0) + 1
-    return (429 if failures[key] > 30 else 401), b''
 
 
 def route(env):
@@ -43,6 +26,8 @@ def route(env):
         if path == '/live':
             return 200, b''
         if path == '/ready':
+            if auth_client.call('ready')[0] != 200:
+                return 503, b''
             with pool.connection() as db, tempfile.NamedTemporaryFile(dir=images.DATA) as probe:
                 probe.write(b'1')
                 probe.flush()
@@ -57,8 +42,9 @@ def route(env):
             file = WEB / path[1:]
             if file.is_file() and file.suffix[1:] in TYPES:
                 return 200, file.read_bytes(), TYPES[file.suffix[1:]]
-    if not secrets.compare_digest(env.get('HTTP_AUTHORIZATION', '').encode(), AUTH):
-        return unauthorized(env)
+    result = auth_client.authorize(env)
+    if result:
+        return result
     if method in ('PUT', 'POST') and not env.get('CONTENT_LENGTH'):
         return 411, b''
     size = int(env.get('CONTENT_LENGTH') or 0)
@@ -96,7 +82,15 @@ def app(env, start_response):
         status, data, mime = 409, b'', []
     except Exception:
         status, data, mime = 503, b'', []
-    start_response(f'{status} {HTTPStatus(status).phrase}', [
+    headers = []
+    if 'loop.cookie' in env:
+        headers.append(('Set-Cookie',env['loop.cookie']))
+    if status == 429:
+        headers.append(('Retry-After','60'))
+    if env['PATH_INFO'].startswith('/auth/'):
+        mime = ['application/json']
+        data = data or b'{}'
+    start_response(f'{status} {HTTPStatus(status).phrase}', headers + [
         ('Content-Type', mime[0] if mime else 'text/plain'),
         ('Content-Length', str(len(data))), ('Cache-Control', 'no-store'),
         ('X-Content-Type-Options', 'nosniff'), ('Referrer-Policy', 'no-referrer'),

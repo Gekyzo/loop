@@ -15,6 +15,30 @@ x-db: &database
   PGDATABASE: loop
   PGPASSWORD_FILE: /run/secrets/password
 services:
+  auth-admin:
+    <<: *service
+    image: loop-auth:${RELEASE}
+    profiles: [maintenance]
+    entrypoint: ["python", "service.py"]
+    command: ["migrate"]
+    environment: {<<: *database, PGDATABASE: auth, PGUSER: auth_owner}
+    secrets:
+      - {source: auth_owner, target: password}
+  loop-auth:
+    <<: *service
+    image: loop-auth:${RELEASE}
+    restart: unless-stopped
+    mem_limit: 384m
+    networks: [private, db]
+    environment: {<<: *database, PGDATABASE: auth, PGUSER: auth_app}
+    secrets:
+      - {source: auth_runtime, target: password}
+      - client
+    healthcheck:
+      test: ["CMD", "python", "-c", "import http.client as h; c=h.HTTPConnection('127.0.0.1',8091,timeout=4); c.request('POST','/ready',b'{}',{'X-Client':open('/run/secrets/client').read().strip()}); assert c.getresponse().status==200"]
+      interval: 5s
+      timeout: 6s
+      retries: 8
   migrate:
     <<: *service
     profiles: [maintenance]
@@ -25,11 +49,11 @@ services:
   loop-api:
     <<: *service
     restart: unless-stopped
-    networks: [edge, db]
-    environment: {<<: *database, PGUSER: loop_app}
+    networks: [edge, db, private]
+    environment: {<<: *database, PGUSER: loop_app, LOOP_OWNER: "${LOOP_OWNER:?pin UUID}", LOOP_ORIGIN: "https://loop.polarisworks.duckdns.org"}
     secrets:
       - {source: runtime, target: password}
-      - key
+      - client
     volumes: [pictures:/images]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8086/ready', timeout=4)"]
@@ -37,6 +61,7 @@ services:
       timeout: 6s
       retries: 4
 networks:
+  private: {internal: true}
   db: {external: true}
   edge: {external: true}
 volumes:
@@ -44,4 +69,6 @@ volumes:
 secrets:
   owner: {file: ./secrets/owner}
   runtime: {file: ./secrets/runtime}
-  key: {file: ./secrets/key}
+  client: {file: ./secrets/client}
+  auth_owner: {file: ./secrets/auth_owner}
+  auth_runtime: {file: ./secrets/auth_runtime}

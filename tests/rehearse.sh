@@ -4,8 +4,7 @@ set -euo pipefail
 [[ $COMPOSE_PROJECT_NAME =~ ^looptest[0-9]+$ ]]
 admin() { docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres "$@"; }
 admin <<'SQL'
-CREATE ROLE loop_owner LOGIN;
-CREATE ROLE loop_app LOGIN;
+
 CREATE DATABASE rehearsal OWNER loop_owner;
 REVOKE ALL ON DATABASE rehearsal FROM PUBLIC;
 GRANT CONNECT ON DATABASE rehearsal TO loop_app;
@@ -60,7 +59,7 @@ docker compose exec -T api tar -C /images --exclude=key -cf - . > build/test.tar
 admin -c 'CREATE DATABASE restored'
 docker compose exec -T postgres pg_restore -U postgres -e -d restored < build/test.dump
 docker compose cp build/test.tar api:/tmp/test.tar
-docker compose exec -T api python - <<'PY'
+docker compose exec -T -e PGUSER=postgres api python - <<'PY'
 import images, storage, tarfile
 from pathlib import Path
 with tarfile.open('/tmp/test.tar') as archive:
@@ -75,3 +74,37 @@ assert names
 for name in names:
     assert images.digest(images.DATA/name) == images.digest(Path('/tmp/restored')/name)
 PY
+for pair in auth_app:loop loop_app:auth; do
+    role=${pair%:*}
+    pass=$AUTH_APP_PASSWORD
+    if [[ $role == loop_app ]]; then pass=$LOOP_DB_PASSWORD; fi
+    if printf '%s\n' "$pass" | docker compose exec -T postgres sh -ec '
+        read -r PGPASSWORD
+        export PGPASSWORD
+        psql -h postgres -U "$1" -d "$2" -c "SELECT 1"' sh "$role" "${pair#*:}" 2>"$fixture/denial"; then exit 1; fi
+    grep -q 'permission denied for database' "$fixture/denial"
+done
+docker compose run --rm -T --no-deps --entrypoint python auth-admin - <<'PY'
+import service, tempfile
+from pathlib import Path
+with tempfile.TemporaryDirectory() as folder:
+    file = Path(folder)/'002.sql'
+    file.write_text('ALTER TABLE users DROP COLUMN active; SELECT 1/0')
+    service.files.append(file)
+    try:
+        with service.psycopg.connect(**service.settings) as db:
+            service.admin(db,'migrate')
+    except service.psycopg.errors.DivisionByZero:
+        pass
+    else:
+        raise AssertionError
+    with service.psycopg.connect(**service.settings) as db:
+        db.execute('SELECT active FROM users LIMIT 0')
+        assert db.execute('SELECT count(*) FROM migrations').fetchone()==(1,)
+PY
+docker compose exec -T postgres pg_dump -U postgres -Fc auth > "$fixture/auth.dump"
+admin -c 'CREATE DATABASE restored_auth OWNER auth_owner'
+docker compose exec -T postgres pg_restore -U postgres -e -d restored_auth < "$fixture/auth.dump"
+admin -d restored_auth -c 'UPDATE sessions SET revoked=now()'
+test "$(admin -At -d restored_auth -c 'SELECT count(*) FROM users')" = 1
+test "$(admin -At -d restored_auth -c 'SELECT count(*) FROM sessions WHERE revoked IS NULL')" = 0

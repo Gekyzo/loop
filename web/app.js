@@ -31,12 +31,13 @@ const db = await new Promise((resolve,reject) => {
     open.onsuccess = () => resolve(open.result)
     open.onerror = () => reject(open.error)
 })
-function records(changes = []) {
+function records(changes = [], stale = () => false) {
     return new Promise((resolve,reject) => {
         const tx = db.transaction('items',changes.length ? 'readwrite' : 'readonly')
         const store = tx.objectStore('items')
         const read = store.getAll()
         read.onsuccess = () => {
+            if (stale()) { tx.abort(); return }
             const map = new Map(read.result.map(x => [x.id,x]))
             for (const x of changes) {
                 const current = map.get(x.id)
@@ -66,21 +67,65 @@ async function save(item) {
     sync()
 }
 
-async function sync() {
-    const token = localStorage.loopKey
-    if (!token) { $('#sync').textContent = 'Connect'; return }
+localStorage.removeItem('loopKey')
+let identity = ''
+function displayAccount(name) {
+    identity = name
+    $('#identity').textContent = name ? 'Signed in as '+name : 'Sign in to sync'
+    $('#username').value = name
+    $('#username').readOnly = !!name
+    $('#password').autocomplete = 'current-password'
+    $('#newPassword').disabled = !name
+    $('#change').hidden = !name
+    $('#disconnect').hidden = !name && !localStorage.pendingLogout
+    $('#submit').textContent = name ? 'Change password' : 'Sign in and merge'
+    $('#password').value = $('#newPassword').value = ''
+}
+function invalidate() {
+    localStorage.loopGeneration = crypto.randomUUID()
+    displayAccount('')
+    $('#sync').textContent = 'Connect'
+}
+async function account(op,fields) {
+    const response = await fetch('/auth/'+op,{
+        method:fields?'POST':'GET',credentials:'same-origin',redirect:'error',cache:'no-store',
+        headers:{'X-Loop':'web','Content-Type':'application/json'},
+        body:JSON.stringify(fields),signal:AbortSignal.timeout(15000)})
+    if (!response.ok) throw Error(response.status)
+    return response.json()
+}
+async function finishLogout() {
+    if (!localStorage.pendingLogout) return
+    await account('logout',{})
+    localStorage.removeItem('pendingLogout')
+    displayAccount('')
+}
+function sync() {
     if (syncing) { retry = true; return }
     syncing = true
-    $('#sync').textContent = 'Syncing…'
+    navigator.locks.request('loop-account',synchronize).finally(() => {
+        syncing = false
+        if (retry) { retry = false; sync() }
+    })
+}
+async function synchronize() {
+    const generation = localStorage.loopGeneration
+    const stale = () => generation !== localStorage.loopGeneration || localStorage.pendingLogout
     async function request(path,method,body) {
-        if (token !== localStorage.loopKey) throw Error("Disconnected")
-        const response = await fetch(path,{method,body,redirect:'error',
-            headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)})
+        if (stale()) throw Error('Disconnected')
+        const response = await fetch(path,{method,body,redirect:'error',credentials:'same-origin',
+            headers:{'X-Loop':'web'},signal:AbortSignal.timeout(30000)})
         if (method === 'HEAD' && response.status === 404) return null
         if (!response.ok) throw Error(response.status)
         return response
     }
     try {
+        await finishLogout()
+        if (stale()) return
+        const {username} = await account('session')
+        if (stale()) return
+        if (identity !== username) displayAccount(username)
+        $('#sync').textContent = 'Syncing…'
         const snapshot = await records()
         const blobs = new Map()
         for (const x of snapshot) if (x.image) {
@@ -94,34 +139,64 @@ async function sync() {
         for (const x of remote) if (x.image) {
             x.blob = blobs.get(x.image) || await (await request('/images/'+x.image,'GET')).blob()
         }
-        if (token !== localStorage.loopKey) return
-        items = await records(remote)
+        if (stale()) return
+        items = await records(remote,stale)
+        if (stale()) return
         render()
         $('#sync').textContent = '✓ Synced'
     } catch (error) {
-        $('#sync').textContent = error.message === '401' ? 'Check key' : 'Offline · retry'
-    } finally {
-        syncing = false
-        if (retry) { retry = false; sync() }
+        if (generation !== localStorage.loopGeneration) return
+        if (['401','403'].includes(error.message)) {
+            const expired = !!identity
+            if (expired) displayAccount('')
+            $('#sync').textContent = expired ? 'Sign in again' : 'Connect'
+        } else $('#sync').textContent = localStorage.pendingLogout ? 'Sign out pending' : 'Offline · retry'
     }
 }
 $('code').textContent = location.origin
+displayAccount('')
 $('#sync').onclick = () => {
-    $('#key').value = localStorage.loopKey || ''
-    $('#disconnect').hidden = !localStorage.loopKey
+    $('#message').textContent = localStorage.pendingLogout ? 'Sign out pending until online' : ''
     $('#connection').showModal()
 }
-$('#pair').onsubmit = event => {
+$('#connection').onclose = () => { $('#password').value = $('#newPassword').value = '' }
+$('#pair').onsubmit = async event => {
     event.preventDefault()
-    localStorage.loopKey = $('#key').value.trim()
-    $('#connection').close()
-    sync()
+    const changing = !!identity
+    if (!confirm(changing ? 'Change password and sign out every device?' :
+        'Merge all local items and screenshots with this private library?')) return
+    const fields = {password:$('#password').value}
+    if (changing) fields.newPassword = $('#newPassword').value
+    else fields.username = $('#username').value
+    $('#submit').disabled = true
+    $('#message').textContent = 'Please wait…'
+    const generation = localStorage.loopGeneration
+    try {
+        await navigator.locks.request('loop-account',async () => {
+            await finishLogout()
+            if (generation !== localStorage.loopGeneration) return
+            const result = await account(changing?'password':'login',fields)
+            if (generation !== localStorage.loopGeneration) return
+            invalidate()
+            displayAccount(result.username || '')
+            if (changing) $('#message').textContent = 'Password changed. Sign in again.'
+            else $('#connection').close()
+            sync()
+        })
+    } catch (error) {
+        $('#message').textContent = error.message === '429' ? 'Try again in one minute.' :
+            ['400','401','403'].includes(error.message) ? 'Check your username and password.' : 'Cannot reach Loop.'
+    } finally { $('#submit').disabled = false }
 }
 $('#disconnect').onclick = () => {
-    localStorage.removeItem('loopKey')
+    localStorage.pendingLogout = '1'
+    invalidate()
     $('#connection').close()
     sync()
 }
+window.addEventListener('storage',event => {
+    if (event.key === 'loopGeneration') { displayAccount(''); sync() }
+})
 window.ononline = sync
 document.onvisibilitychange = () => { if (!document.hidden) { render(); sync() } }
 setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) sync() },60000)
