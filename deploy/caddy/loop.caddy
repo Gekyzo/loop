@@ -1,6 +1,8 @@
 loop.{$APPS_DOMAIN} {
 	@private path /ready /live
-	respond @private 404
+	handle @private {
+		respond 404
+	}
 	request_body {
 		max_size 33554432
 	}
@@ -11,18 +13,15 @@ loop.{$APPS_DOMAIN} {
 	}
 	handle @assets {
 		# Never forward share-target queries, cookies or credentials to Pages.
-		@home path /
-		rewrite @home /index.html
 		rewrite * /loop/site{path}?
 		header {
 			Content-Security-Policy "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
 			Referrer-Policy no-referrer
-			Cache-Control no-cache
 			X-Content-Type-Options nosniff
 		}
 		reverse_proxy https://gekyzo.github.io {
 			header_up -*
-			header_up Host gekyzo.github.io
+			header_down Cache-Control no-cache
 		}
 	}
 	handle {

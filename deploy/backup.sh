@@ -20,8 +20,4 @@ cp current "$stage/"
 resume
 trap - ERR
 (cd "$stage" && restic backup --tag loop loop.dump images.tar current)
-compose exec -T loop-api python - <<'PY'
-import images, storage
-with storage.psycopg.connect(**storage.settings()) as db:
-    images.collect(db)
-PY
+bash collect.sh

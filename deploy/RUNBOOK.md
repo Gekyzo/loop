@@ -2,18 +2,34 @@
 
 ## Deployment record
 
-On 2026-12-21 the local pwa-server checkout was a87717d. Upstream main
-5c37559 has the db service (PostgreSQL 17, max_connections 40), external db
-and edge networks, scripts/db/create-app.sh and Caddy 2.11.7. Its Caddyfile
-imports Bodega and Foodie. It has no Loop mount. SSH to the documented
-deploy account rejected the available key. No live revision, service health,
-DNS, backup destination, spare capacity or transfer account has been verified.
-No Loop release has been deployed. The local ~/.loop/loop.sqlite contained zero
-rows. Browser and Android libraries still need inventory.
+On 2026-12-21 the first production release was deployed at
+https://loop.polarisworks.duckdns.org/ using the tested image from
+[GitHub Actions run 50775887556](https://github.com/Gekyzo/loop/actions/runs/50775887556),
+commit 08f3df2ec479877e73c244285d829c4ea419d7b3. No previous release.
+The operator verified the artifact checksum on both ends over SSH.
+The protected runner and forced receiver are future automation steps.
+The host had the older fixed-limit provisioning script. The operator ran
+the helper from pwa-server 5c37559 with limits 1 owner and 2 runtime.
+PostgreSQL 17 has 40 slots. Aggregate role limits exceed capacity.
+Monitor actual usage. Existing shared app grants and limits were unchanged.
 
-Before cutover record the verified HTTPS origin, production and previous SHAs,
-baseline and post-release health, off-host repository identifier, last restore
-date and operator here. Never paste passwords or access keys.
+GitHub Pages hosts the shell under /loop/site/. The Pages entry redirects
+to the dedicated origin. Caddy proxies only static paths to Pages and sends
+the API directly to Loop. The validated site block is appended to the
+deployed Caddyfile. Preserve it when refreshing pwa-server. The host copy
+Caddyfile.before records the pre-Loop state. Avoid overwriting later changes.
+The public smoke test verified an installed worker, offline editor,
+authenticated empty sync, rejection of missing keys and private health paths.
+Bodega, Foodie, Attire and PocketBase retained their baseline health.
+
+The deploy user's cron runs snapshot.sh daily at 03:15 server time.
+Seven days of private on-host snapshots are kept under ~/loop/snapshots.
+Each contains a custom-format dump, image tar, release SHA and SHA256SUMS.
+Images are immutable and cleanup waits until after archiving. The one-shot
+maintenance job collects orphans using the owner slot. Verify snapshot.log
+and snapshot age. Two initial snapshots passed checksum checks. Encrypted
+off-host storage, a live snapshot restore drill and physical device checks
+remain pending. The local SQLite source was empty.
 
 ## Preflight and provisioning
 
@@ -55,7 +71,7 @@ psql's interactive password command, replace its file and recreate the API.
 
 ## Route and release
 
-Mount /home/deploy/loop/caddy read-only at /etc/caddy/loop in the shared Caddy service
+For a new host, mount /home/deploy/loop/caddy read-only at /etc/caddy/loop in the shared Caddy service
 and add `import /etc/caddy/loop/loop.caddy` to its Caddyfile. Keep access
 logging off and redact request URIs and authorization from proxy error logs
 and monitoring. Validate the complete candidate including its new mount with
@@ -78,7 +94,9 @@ restrict,command="/bin/bash /home/deploy/loop/receiver.sh"
 The receiver needs Docker access, which is host privileged. Restrict its
 account to this forced command and disable password access. Confirm the
 transfer policy before enabling it. Rehearse on a staging host first.
-Run the Loop image workflow on main or v* and supply its successful numeric
+Run the Loop image workflow on main or v*. After tests pass, publish the shell
+with `bash deploy/pages.sh SHA`, verify the SHA in the Pages site/sw.js and
+allow the Pages cache to update. Supply the successful numeric
 run ID to Deploy Loop from main. Only SHAs in main are eligible. The receiver
 checks the checksum, loads the image, migrates, waits for readiness, checks
 the public worker SHA and records current, previous and history. Only accept
@@ -143,7 +161,7 @@ Never restore the entire shared cluster.
 A migration failure leaves the existing API in place. Failed readiness or
 public SHA verification stops the replacement. On unexpected differences or
 neighbor impact, stop Loop, preserve the failed state and inspect the cause.
-For compatible schemas run the protected workflow again with the last good
+For compatible schemas republish the previous shell with pages.sh and run the protected workflow again with the last good
 run ID, verify the public SHA and sync. Revert only the Loop route for routing
 issues. For incompatible schemas reconcile intervening writes in an isolated
 restore before switching. On first release reconcile new writes before

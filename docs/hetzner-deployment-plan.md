@@ -1,11 +1,14 @@
 # Deploy Loop from GitHub to Hetzner
 
-**Status — repository implementation and local rehearsal complete for the core sync service.** See the [runbook](../deploy/RUNBOOK.md) for verified scope and outstanding production checks. No live resources changed.
+**Status — initial release live on 2026-12-21.** See the [runbook](../deploy/RUNBOOK.md)
+for the deployed SHA, verification and outstanding operational checks.
+GitHub Pages hosts the web shell behind Caddy. The container also includes
+a matching copy for local testing and recovery.
 
 ## Target architecture
 
-Publish Loop from `Gekyzo/loop`. Use a single HTTPS origin, provisionally
-`https://loop.<APPS_DOMAIN>`, for both the installable PWA and the sync API.
+Publish Loop from `Gekyzo/loop`. Use a single HTTPS origin,
+`https://loop.polarisworks.duckdns.org`, for both the installable PWA and the sync API.
 Keep Android and the PWA usable offline. Connecting a device remains opt-in.
 
 ```text
@@ -33,9 +36,9 @@ The local `pwa-server` checkout at `a87717d` lacks those definitions and
 - [ ] Compare the deployed and current upstream `pwa-server` revisions. Inspect
   running services, Caddy mounts, network membership, PostgreSQL version,
   free storage, connection budget and backup coverage. Record findings without secrets.
-- [ ] Confirm the DNS zone, available Loop hostname, deployment user and approved
+- [x] Confirm the DNS zone, available Loop hostname, deployment user and approved
   artifact transfer method. Record baseline health for Bodega and other hosted apps.
-- [ ] If shared PostgreSQL exists, use its actual service name and provisioning
+- [x] If shared PostgreSQL exists, use its actual service name and provisioning
   procedure. If absent, track shared database provisioning separately in
   `pwa-server`. Continue implementation against disposable PostgreSQL locally.
   Leave Bodega and the existing Archivo database untouched.
@@ -53,7 +56,7 @@ path before provisioning production Loop resources.
   `items(id text primary key, stamp bigint not null, body jsonb not null)`.
   Preserve the full Android JSON contract, including category indexes, millisecond
   timestamps, local review times, image filenames and deletion markers.
-- [ ] Preserve authenticated `POST /sync`, `PUT /images/{uuid}.img` and
+- [x] Preserve authenticated `POST /sync`, `PUT /images/{uuid}.img` and
   `GET /images/{uuid}.img`. Keep the current response shape, 32 MiB request
   limit and full-library exchange. Measure the serialized library before cutover.
   If it approaches the limit, implement pagination or incremental sync first.
@@ -90,10 +93,10 @@ and oversized bodies. Verify persistence across container recreation.
   key from protected server files. Pass the owner credential only to the migration
   job. Document key rotation and reconnecting clients. Keep secrets out of Git,
   images, browser bundles and the APK.
-- [ ] Attach the API to the verified private networks. Bind to the container
+- [x] Attach the API to the verified private networks. Bind to the container
   interface with no published host port. Mount the image volume at a fixed path.
   Set restart policy, resource limits, timeouts and health checks.
-- [ ] Add a dedicated Caddy site for Loop, proxying the entire origin to the
+- [x] Add a dedicated Caddy site for Loop, proxying the entire origin to the
   container. Preserve root paths for the manifest, share target and service worker.
   Configure HTTPS, upload limits and abuse protection. Validate before reloading
   Caddy. Check existing sites immediately afterwards.
@@ -115,10 +118,10 @@ and oversized bodies. Verify persistence across container recreation.
 
 ## 5. Prepare both clients and migrate existing data
 
-- [ ] Keep same-origin requests in [web/app.js](../web/app.js). Version the
+- [x] Keep same-origin requests in [web/app.js](../web/app.js). Version the
   [service worker cache](../web/sw.js) with each release. Cache only static
   resources. Test updates with an older installed PWA and unsynced browser edits.
-- [ ] In [Main.java](../src/Main.java), prefill the verified HTTPS origin for
+- [x] In [Main.java](../src/Main.java), prefill the verified HTTPS origin for
   new connections and preserve custom servers. Keep explicit confirmation before
   uploading data. In [Sync.java](../src/Sync.java), scope upload state to the
   server and ignore responses from disconnected sessions. Bump Android version
