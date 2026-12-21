@@ -34,11 +34,14 @@
 </dialog>
 <dialog id="connection"><form id="pair">
 <section><h2>Sync Loop</h2><button type="button" class="close" aria-label="Close">✕</button></section>
-<p>Enter the server key to sync all items and screenshots. In Android, choose Today → Sync with Loop web and enter the same key and this address.</p>
+<p id="identity"></p>
+<label>Username<input id="username" autocomplete="username" maxlength="64" required></label>
+<label>Password<input id="password" type="password" autocomplete="current-password" minlength="15" required></label>
+<label id="change" hidden>New password<input id="newPassword" type="password" autocomplete="new-password" minlength="15" required disabled></label>
+<p id="message" role="status"></p>
+<section><button type="button" id="disconnect">Sign out</button><button id="submit" class="primary">Sign in and merge</button></section>
 <code></code>
 <button type="button" id="backup">Export private library</button>
 <label>Import a trusted Loop backup<input id="restore" type="file" accept=".json"></label>
-<label>Access key<input id="key" type="password" required></label>
-<section><button type="button" id="disconnect">Disconnect</button><button class="primary">Sync now</button></section>
 </form></dialog>
 </html>
